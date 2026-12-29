@@ -69,7 +69,7 @@ struct NavigationMapRepresentable: UIViewRepresentable {
         map.isPitchEnabled = true
         map.pointOfInterestFilter = .includingAll
 
-        let initialCoord = userLocation?.coordinate ?? CLLocationCoordinate2D(latitude: -34.6037, longitude: -58.3816)
+        let initialCoord = userLocation?.coordinate ?? CLLocationCoordinate2D(latitude: -34.9011, longitude: -56.1645)
         let region = MKCoordinateRegion(center: initialCoord, latitudinalMeters: 1600, longitudinalMeters: 1600)
         map.setRegion(region, animated: false)
 

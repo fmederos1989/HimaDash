@@ -72,7 +72,7 @@ final class RouteRecorderService: ObservableObject {
             finalName = name.trimmingCharacters(in: .whitespaces)
         } else {
             let formatter = DateFormatter()
-            formatter.locale = Locale(identifier: "es_AR")
+            formatter.locale = Locale(identifier: "es_UY")
             formatter.dateFormat = "d MMM HH:mm"
             let datePart = formatter.string(from: livePoints.first?.timestamp ?? Date())
             finalName = "Rodada \(datePart)"

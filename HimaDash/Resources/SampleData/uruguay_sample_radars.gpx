@@ -1,0 +1,132 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="HimaDash-SamplePack-UY" xmlns="http://www.topografix.com/GPX/1/1">
+  <metadata>
+    <name>Radares Demo Uruguay - HimaDash</name>
+    <desc>Pack de ejemplo con radares fijos, fotomultas y controles en Montevideo, Ruta Interbalnearia (MTOP) y rutas nacionales de Uruguay. Verificar siempre la señalización oficial vigente.</desc>
+  </metadata>
+  <wpt lat="-34.8837" lon="-56.0856">
+    <name>Av. Italia y Lido (MVD) @75</name>
+    <desc>Radar fijo Montevideo máxima 75 km/h</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.8891" lon="-56.1074">
+    <name>Av. Italia y Mataojo (MVD) @75</name>
+    <desc>Radar fijo Montevideo máxima 75 km/h</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.8920" lon="-56.1229">
+    <name>Av. Italia y Caldas (MVD) @60</name>
+    <desc>Fotomulta semáforo y velocidad 60 km/h</desc>
+    <sym>Red Light Camera</sym>
+  </wpt>
+  <wpt lat="-34.8906" lon="-56.1394">
+    <name>Av. Italia y Almirón (MVD) @60</name>
+    <desc>Fotomulta semáforo y velocidad 60 km/h</desc>
+    <sym>Red Light Camera</sym>
+  </wpt>
+  <wpt lat="-34.8962" lon="-56.1032">
+    <name>Rambla Malvín - Orinoco @60</name>
+    <desc>Radar fijo Rambla máxima 60 km/h</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.9108" lon="-56.1387">
+    <name>Rambla Pocitos - Kibón @60</name>
+    <desc>Radar fijo Rambla máxima 60 km/h</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.9209" lon="-56.1538">
+    <name>Rambla Pocitos - Trouville @60</name>
+    <desc>Radar fijo Rambla máxima 60 km/h</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.9163" lon="-56.1687">
+    <name>Rambla Parque Rodó @60</name>
+    <desc>Radar fijo Rambla máxima 60 km/h</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.9136" lon="-56.1820">
+    <name>Rambla Sur - Palermo @45</name>
+    <desc>Radar fijo zona ciclovía máxima 45 km/h</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.9098" lon="-56.1984">
+    <name>Rambla Sur - Ciudad Vieja @45</name>
+    <desc>Radar fijo zona ciclovía máxima 45 km/h</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.9016" lon="-56.1652">
+    <name>Bulevar Artigas y Rivera @45</name>
+    <desc>Fotomulta semáforo y velocidad 45 km/h</desc>
+    <sym>Red Light Camera</sym>
+  </wpt>
+  <wpt lat="-34.8942" lon="-56.1661">
+    <name>Bulevar Artigas y Tres Cruces @60</name>
+    <desc>Fotomulta semáforo y velocidad 60 km/h</desc>
+    <sym>Red Light Camera</sym>
+  </wpt>
+  <wpt lat="-34.8685" lon="-56.2248">
+    <name>Accesos Ruta 1 - La Teja @75</name>
+    <desc>Radar fijo accesos Montevideo 75 km/h</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.8886" lon="-56.1897">
+    <name>Av. Agraciada y San Martín @45</name>
+    <desc>Fotomulta semáforo 45 km/h</desc>
+    <sym>Red Light Camera</sym>
+  </wpt>
+  <wpt lat="-34.8442" lon="-55.9866">
+    <name>Interbalnearia km 22 - Almenara @75</name>
+    <desc>Radar fijo MTOP Costa de Oro 75 km/h</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.8038" lon="-55.9132">
+    <name>Interbalnearia km 29 - El Pinar @75</name>
+    <desc>Radar fijo MTOP máxima 75 km/h</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.7705" lon="-55.8390">
+    <name>Interbalnearia km 38 - Salinas @75</name>
+    <desc>Radar fijo MTOP máxima 75 km/h</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.7604" lon="-55.7646">
+    <name>Interbalnearia km 45 - Atlántida @60</name>
+    <desc>Radar fijo MTOP cruce Atlántida 60 km/h</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.7568" lon="-55.5882">
+    <name>Interbalnearia km 64 - San Luis @75</name>
+    <desc>Radar fijo MTOP máxima 75 km/h</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.8531" lon="-55.2764">
+    <name>Piriápolis - Acceso Ruta 37 @60</name>
+    <desc>Control Policía Caminera máxima 60 km/h</desc>
+    <sym>Police</sym>
+  </wpt>
+  <wpt lat="-34.9388" lon="-54.9482">
+    <name>Rambla Punta del Este - Mansa @60</name>
+    <desc>Radar fijo Maldonado máxima 60 km/h</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.7892" lon="-54.9225">
+    <name>Ruta 9 - Acceso San Carlos @75</name>
+    <desc>Radar fijo MTOP máxima 75 km/h</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.4565" lon="-57.8231">
+    <name>Ruta 1 km 177 - Acceso Colonia @60</name>
+    <desc>Radar fijo ingreso Colonia 60 km/h</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.6669" lon="-56.2162">
+    <name>Ruta 5 - Acceso Progreso @75</name>
+    <desc>Radar fijo MTOP máxima 75 km/h</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.3842" lon="-55.2421">
+    <name>Ruta 8 - Acceso Minas @60</name>
+    <desc>Control Policía Caminera Lavalleja 60 km/h</desc>
+    <sym>Police</sym>
+  </wpt>
+</gpx>

@@ -28,11 +28,11 @@ struct AllRoutesMapRepresentable: UIViewRepresentable {
         let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleTap(_:)))
         map.addGestureRecognizer(tap)
 
-        // Default Argentina region if no routes yet
+        // Default Uruguay region if no routes yet
         let region = MKCoordinateRegion(
-            center: CLLocationCoordinate2D(latitude: -34.6037, longitude: -58.3816),
-            latitudinalMeters: 45_000,
-            longitudinalMeters: 45_000
+            center: CLLocationCoordinate2D(latitude: -34.9011, longitude: -56.1645),
+            latitudinalMeters: 95_000,
+            longitudinalMeters: 95_000
         )
         map.setRegion(region, animated: false)
         return map

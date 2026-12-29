@@ -19,7 +19,7 @@ final class VoiceAlertService: ObservableObject {
     }
 
     private static func selectSpanishVoice() -> AVSpeechSynthesisVoice? {
-        for tag in ["es-AR", "es-419", "es-MX", "es-ES"] {
+        for tag in ["es-UY", "es-AR", "es-419", "es-MX", "es-ES"] {
             if let voice = AVSpeechSynthesisVoice(language: tag) {
                 return voice
             }

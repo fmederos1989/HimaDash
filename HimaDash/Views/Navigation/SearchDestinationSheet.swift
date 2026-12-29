@@ -10,7 +10,7 @@ struct SearchDestinationSheet: View {
     @FocusState private var isFocused: Bool
 
     private let quickCategories: [(title: String, query: String, icon: String, color: Color)] = [
-        ("Nafta", "Estación de servicio", "fuelpump.fill", HimaTheme.safeGreen),
+        ("ANCAP / Nafta", "Estación de servicio", "fuelpump.fill", HimaTheme.safeGreen),
         ("Taller Moto", "Taller de motos", "wrench.and.screwdriver.fill", HimaTheme.amber),
         ("Gomería", "Gomería", "circle.dotted", HimaTheme.routeCyan),
         ("Café", "Cafetería", "cup.and.saucer.fill", HimaTheme.warningOrange),
@@ -56,7 +56,7 @@ struct SearchDestinationSheet: View {
                         LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
                             ForEach(quickCategories, id: \.title) { cat in
                                 Button {
-                                    let origin = appState.locationEngine.currentLocation?.coordinate ?? CLLocationCoordinate2D(latitude: -34.6037, longitude: -58.3816)
+                                    let origin = appState.locationEngine.currentLocation?.coordinate ?? CLLocationCoordinate2D(latitude: -34.9011, longitude: -56.1645)
                                     let cams = appState.allCamerasSnapshot()
                                     dismiss()
                                     Task {
@@ -90,14 +90,14 @@ struct SearchDestinationSheet: View {
                                 .foregroundStyle(HimaTheme.textSecondary)
 
                             Button {
-                                let origin = appState.locationEngine.currentLocation?.coordinate ?? CLLocationCoordinate2D(latitude: -34.5540, longitude: -58.4780)
-                                let dest = CLLocationCoordinate2D(latitude: -34.6144, longitude: -58.3742)
+                                let origin = appState.locationEngine.currentLocation?.coordinate ?? CLLocationCoordinate2D(latitude: -34.8812, longitude: -56.0772)
+                                let dest = CLLocationCoordinate2D(latitude: -34.9065, longitude: -56.1997)
                                 let cams = appState.allCamerasSnapshot()
                                 dismiss()
                                 Task {
                                     await appState.navigationEngine.calculateRoutes(
                                         to: dest,
-                                        name: "Obelisco / 9 de Julio (Demo)",
+                                        name: "Plaza Independencia (Demo MVD)",
                                         from: origin,
                                         cameras: cams,
                                         radarEngine: appState.radarEngine
@@ -109,7 +109,7 @@ struct SearchDestinationSheet: View {
                                         .font(.title2)
                                         .foregroundStyle(HimaTheme.routeCyan)
                                     VStack(alignment: .leading, spacing: 2) {
-                                        Text("Ruta Demo con Radares (CABA)")
+                                        Text("Ruta Demo con Radares (Montevideo)")
                                             .font(.subheadline.bold())
                                             .foregroundStyle(HimaTheme.textPrimary)
                                         Text("Probá navegación, voz y Tripper Dash sin la moto")

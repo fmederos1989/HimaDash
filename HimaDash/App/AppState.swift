@@ -64,8 +64,8 @@ final class AppState: ObservableObject {
                 speedKmh: self.locationEngine.speedKmh,
                 courseDegrees: self.locationEngine.courseDegrees,
                 altitudeMeters: self.locationEngine.altitudeMeters,
-                latitude: self.locationEngine.currentLocation?.coordinate.latitude ?? -34.6037,
-                longitude: self.locationEngine.currentLocation?.coordinate.longitude ?? -58.3816,
+                latitude: self.locationEngine.currentLocation?.coordinate.latitude ?? -34.9011,
+                longitude: self.locationEngine.currentLocation?.coordinate.longitude ?? -56.1645,
                 isRecording: self.recorder.isRecording && !self.recorder.isPaused,
                 recordedDistanceMeters: self.recorder.distanceMeters,
                 recordedDurationSeconds: self.recorder.movingDurationSeconds,
@@ -101,7 +101,7 @@ final class AppState: ObservableObject {
 
     func addUserReport(kind: CameraKind, speedLimitKmh: Int?, notes: String) {
         guard let modelContext else { return }
-        let coord = locationEngine.currentLocation?.coordinate ?? CLLocationCoordinate2D(latitude: -34.6037, longitude: -58.3816)
+        let coord = locationEngine.currentLocation?.coordinate ?? CLLocationCoordinate2D(latitude: -34.9011, longitude: -56.1645)
         let dir = locationEngine.speedKmh > 10 ? locationEngine.courseDegrees : nil
         let name = speedLimitKmh.map { "\(kind.displayName) \($0) km/h" } ?? kind.displayName
 
@@ -159,6 +159,19 @@ final class AppState: ObservableObject {
     }
 
     @discardableResult
+    func loadUruguaySamplePack() -> (added: Int, skipped: Int) {
+        guard let url = Bundle.main.url(forResource: "uruguay_sample_radars", withExtension: "gpx"),
+              let data = try? Data(contentsOf: url) else {
+            showToast("No se encontró el pack de Uruguay.")
+            return (0, 0)
+        }
+        let parsed = GPXService.parseGPXWaypoints(data: data, source: .samplePack)
+        let result = importCameras(parsed)
+        showToast("Pack Demo UY: +\(result.added) radares cargados")
+        return result
+    }
+
+    @discardableResult
     func loadArgentinaSamplePack() -> (added: Int, skipped: Int) {
         guard let url = Bundle.main.url(forResource: "argentina_sample_radars", withExtension: "gpx"),
               let data = try? Data(contentsOf: url) else {
@@ -172,10 +185,10 @@ final class AppState: ObservableObject {
     }
 
     private func seedInitialSampleIfEmpty() {
-        let key = "com.himadash.didSeedSampleRadars.v1"
+        let key = "com.himadash.didSeedSampleRadars.uy.v1"
         guard !UserDefaults.standard.bool(forKey: key) else { return }
         if cachedCameras.isEmpty {
-            _ = loadArgentinaSamplePack()
+            _ = loadUruguaySamplePack()
         }
         UserDefaults.standard.set(true, forKey: key)
     }

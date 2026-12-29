@@ -29,6 +29,8 @@ targets:
           - "Resources/SampleData"
       - path: HimaDash/Resources/Assets.xcassets
         buildPhase: resources
+      - path: HimaDash/Resources/SampleData/uruguay_sample_radars.gpx
+        buildPhase: resources
       - path: HimaDash/Resources/SampleData/argentina_sample_radars.gpx
         buildPhase: resources
     settings:

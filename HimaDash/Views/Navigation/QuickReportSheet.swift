@@ -12,7 +12,7 @@ struct QuickReportSheet: View {
         .redLightCamera, .hazard, .speedBump
     ]
 
-    private let speedPresets: [Int?] = [nil, 40, 60, 80, 100, 110, 130]
+    private let speedPresets: [Int?] = [nil, 45, 60, 75, 90, 110]
 
     var body: some View {
         NavigationStack {

@@ -72,9 +72,9 @@ struct RadarsHubView: View {
                             .buttonStyle(.plain)
 
                             Button {
-                                _ = appState.loadArgentinaSamplePack()
+                                _ = appState.loadUruguaySamplePack()
                             } label: {
-                                Label("Pack Demo AR", systemImage: "flag.fill")
+                                Label("Pack Demo UY", systemImage: "flag.fill")
                                     .font(.subheadline.bold())
                                     .foregroundStyle(HimaTheme.amber)
                                     .frame(maxWidth: .infinity, minHeight: 46)
@@ -245,7 +245,7 @@ struct RadarsHubView: View {
     }
 
     private func fetchOSMCameras() {
-        let center = appState.locationEngine.currentLocation?.coordinate ?? CLLocationCoordinate2D(latitude: -34.6037, longitude: -58.3816)
+        let center = appState.locationEngine.currentLocation?.coordinate ?? CLLocationCoordinate2D(latitude: -34.9011, longitude: -56.1645)
         isFetchingOSM = true
         statusBanner = nil
         Task {
