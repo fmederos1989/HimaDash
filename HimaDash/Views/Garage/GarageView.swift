@@ -198,13 +198,29 @@ struct GarageView: View {
                                             .font(.subheadline.bold())
                                             .foregroundStyle(HimaTheme.amber)
                                     }
-                                    if let eff {
+                                    if !log.isFullTank {
+                                        Text("PARCIAL")
+                                            .font(.caption2.bold())
+                                            .foregroundStyle(HimaTheme.amber)
+                                            .padding(.horizontal, 6)
+                                            .padding(.vertical, 2)
+                                            .background(HimaTheme.amber.opacity(0.16))
+                                            .clipShape(Capsule())
+                                    } else if let eff {
                                         Text(String(format: "%.1f km/L", eff))
                                             .font(.caption2.bold())
                                             .foregroundStyle(HimaTheme.safeGreen)
                                             .padding(.horizontal, 6)
                                             .padding(.vertical, 2)
                                             .background(HimaTheme.safeGreen.opacity(0.16))
+                                            .clipShape(Capsule())
+                                    } else {
+                                        Text("LLENO (base)")
+                                            .font(.caption2.bold())
+                                            .foregroundStyle(HimaTheme.routeCyan)
+                                            .padding(.horizontal, 6)
+                                            .padding(.vertical, 2)
+                                            .background(HimaTheme.routeCyan.opacity(0.15))
                                             .clipShape(Capsule())
                                     }
                                 }
@@ -372,6 +388,8 @@ private struct AddFuelSheet: View {
     @State private var litersText = "12.5"
     @State private var totalPriceText = ""
     @State private var station = "ANCAP Super 95"
+    @State private var isFullTank = true
+    @State private var lastEditedAnchor = "liters"
     @State private var isUpdatingFromFormula = false
 
     private let stationPresets = ["ANCAP 95", "ANCAP 97", "AXION", "DISA"]
@@ -417,17 +435,7 @@ private struct AddFuelSheet: View {
                             .multilineTextAlignment(.trailing)
                             .foregroundStyle(HimaTheme.amber)
                             .onChange(of: pricePerLiterText) { _, _ in
-                                recalculateTotal()
-                            }
-                    }
-                    HStack {
-                        Text("Litros cargados")
-                        Spacer()
-                        TextField("12.5", text: $litersText)
-                            .keyboardType(.decimalPad)
-                            .multilineTextAlignment(.trailing)
-                            .onChange(of: litersText) { _, _ in
-                                recalculateTotal()
+                                recalculateForPriceChange()
                             }
                     }
                     HStack {
@@ -439,9 +447,24 @@ private struct AddFuelSheet: View {
                             .fontWeight(.bold)
                             .foregroundStyle(HimaTheme.safeGreen)
                             .onChange(of: totalPriceText) { _, _ in
-                                recalculatePricePerLiter()
+                                recalculateLitersFromTotal()
                             }
                     }
+                    HStack {
+                        Text("Litros cargados (auto)")
+                        Spacer()
+                        TextField("12.5", text: $litersText)
+                            .keyboardType(.decimalPad)
+                            .multilineTextAlignment(.trailing)
+                            .onChange(of: litersText) { _, _ in
+                                recalculateTotalFromLiters()
+                            }
+                    }
+                    Toggle("Tanque lleno (Full Tank)", isOn: $isFullTank)
+                        .tint(HimaTheme.safeGreen)
+                    Text("Activado para calcular el rendimiento real (km/L) entre cargas llenas. Si es parcial, sus litros se suman en la próxima carga llena.")
+                        .font(.caption2)
+                        .foregroundStyle(HimaTheme.textSecondary)
                 }
                 .listRowBackground(HimaTheme.bgCard)
             }
@@ -470,14 +493,15 @@ private struct AddFuelSheet: View {
                                 liters: liters,
                                 priceTotal: total,
                                 pricePerLiter: unitPrice,
-                                stationName: station.trimmingCharacters(in: .whitespaces).isEmpty ? "ANCAP" : station
+                                stationName: station.trimmingCharacters(in: .whitespaces).isEmpty ? "ANCAP" : station,
+                                isFullTank: isFullTank
                             )
                         )
                         if odo > appState.motorcycleOdometerKm {
                             appState.motorcycleOdometerKm = odo
                         }
                         try? modelContext.save()
-                        appState.showToast(String(format: "Carga: %.1f L • $%.0f", liters, total))
+                        appState.showToast(String(format: "Carga %@: %.2f L • $%.0f", isFullTank ? "llena" : "parcial", liters, total))
                         dismiss()
                     }
                     .foregroundStyle(HimaTheme.amber)
@@ -487,7 +511,7 @@ private struct AddFuelSheet: View {
             .onAppear {
                 odoText = "\(Int(defaultOdo.rounded()))"
                 pricePerLiterText = String(format: "%.1f", currentFuelPricePerLiter)
-                recalculateTotal()
+                recalculateTotalFromLiters()
             }
         }
     }
@@ -496,19 +520,30 @@ private struct AddFuelSheet: View {
         Double(raw.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: "."))
     }
 
-    private func recalculateTotal() {
+    private func recalculateTotalFromLiters() {
         guard !isUpdatingFromFormula else { return }
+        lastEditedAnchor = "liters"
         guard let liters = parseNumber(litersText), let unitPrice = parseNumber(pricePerLiterText), liters > 0, unitPrice > 0 else { return }
         isUpdatingFromFormula = true
         totalPriceText = String(format: "%.0f", liters * unitPrice)
         isUpdatingFromFormula = false
     }
 
-    private func recalculatePricePerLiter() {
+    private func recalculateLitersFromTotal() {
         guard !isUpdatingFromFormula else { return }
-        guard let liters = parseNumber(litersText), let total = parseNumber(totalPriceText), liters > 0, total > 0 else { return }
+        lastEditedAnchor = "total"
+        guard let total = parseNumber(totalPriceText), let unitPrice = parseNumber(pricePerLiterText), total > 0, unitPrice > 0 else { return }
         isUpdatingFromFormula = true
-        pricePerLiterText = String(format: "%.1f", total / liters)
+        litersText = String(format: "%.2f", total / unitPrice)
         isUpdatingFromFormula = false
+    }
+
+    private func recalculateForPriceChange() {
+        guard !isUpdatingFromFormula else { return }
+        if lastEditedAnchor == "total" {
+            recalculateLitersFromTotal()
+        } else {
+            recalculateTotalFromLiters()
+        }
     }
 }

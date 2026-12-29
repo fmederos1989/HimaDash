@@ -95,4 +95,20 @@ final class GPXServiceTests: XCTestCase {
         XCTAssertEqual(summary.estimatedRangeKm, 425.0, accuracy: 1.0)
         XCTAssertEqual(summary.costPerKm, 3.0, accuracy: 0.05)
     }
+
+    func testFuelFullToFullWithPartialFillUp() {
+        let firstFull = FuelLogEntry(odometerKm: 4000, liters: 10, priceTotal: 785, isFullTank: true)
+        let partial = FuelLogEntry(odometerKm: 4150, liters: 5, priceTotal: 392.5, isFullTank: false)
+        let secondFull = FuelLogEntry(odometerKm: 4350, liters: 9, priceTotal: 706.5, isFullTank: true)
+        let logs = [firstFull, partial, secondFull]
+
+        XCTAssertNil(GarageStats.kmPerLiter(for: firstFull, in: logs))
+        XCTAssertNil(GarageStats.kmPerLiter(for: partial, in: logs))
+        XCTAssertEqual(GarageStats.kmPerLiter(for: secondFull, in: logs) ?? 0, 25.0, accuracy: 0.05)
+
+        let summary = GarageStats.computeFuelSummary(entries: logs)
+        XCTAssertEqual(summary.averageKmPerLiter, 25.0, accuracy: 0.05)
+        XCTAssertEqual(summary.estimatedRangeKm, 425.0, accuracy: 1.0)
+        XCTAssertEqual(summary.costPerKm, (392.5 + 706.5) / 350.0, accuracy: 0.05)
+    }
 }

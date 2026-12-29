@@ -185,19 +185,32 @@ enum GarageStats {
 
     static func computeFuelSummary(entries: [FuelLogEntry]) -> FuelSummary {
         let sorted = entries.sorted { $0.odometerKm < $1.odometerKm }
-        guard sorted.count >= 2 else {
-            return FuelSummary(averageKmPerLiter: 25.0, estimatedRangeKm: 25.0 * himalayan450TankLiters, costPerKm: 0)
-        }
+        var lastFullOdo: Double?
+        var pendingLiters = 0.0
+        var pendingCost = 0.0
 
         var totalKm = 0.0
         var totalLiters = 0.0
         var totalCost = 0.0
-        for i in 1..<sorted.count {
-            let delta = sorted[i].odometerKm - sorted[i - 1].odometerKm
-            if delta > 5 && sorted[i].liters > 0 {
-                totalKm += delta
-                totalLiters += sorted[i].liters
-                totalCost += sorted[i].priceTotal
+
+        for entry in sorted {
+            if entry.isFullTank {
+                if let prevFull = lastFullOdo {
+                    let delta = entry.odometerKm - prevFull
+                    let segLiters = pendingLiters + entry.liters
+                    let segCost = pendingCost + entry.priceTotal
+                    if delta > 5 && segLiters > 0 {
+                        totalKm += delta
+                        totalLiters += segLiters
+                        totalCost += segCost
+                    }
+                }
+                lastFullOdo = entry.odometerKm
+                pendingLiters = 0
+                pendingCost = 0
+            } else if lastFullOdo != nil {
+                pendingLiters += max(0, entry.liters)
+                pendingCost += max(0, entry.priceTotal)
             }
         }
 
@@ -214,11 +227,23 @@ enum GarageStats {
     }
 
     static func kmPerLiter(for entry: FuelLogEntry, in entries: [FuelLogEntry]) -> Double? {
-        guard entry.liters > 0 else { return nil }
+        guard entry.isFullTank, entry.liters > 0 else { return nil }
         let sorted = entries.sorted { $0.odometerKm < $1.odometerKm }
         guard let idx = sorted.firstIndex(where: { $0.id == entry.id }), idx > 0 else { return nil }
-        let delta = sorted[idx].odometerKm - sorted[idx - 1].odometerKm
-        guard delta > 5 else { return nil }
-        return delta / entry.liters
+
+        var accumulatedLiters = entry.liters
+        var cursor = idx - 1
+        while cursor >= 0 {
+            let prev = sorted[cursor]
+            if prev.isFullTank {
+                let delta = entry.odometerKm - prev.odometerKm
+                guard delta > 5 && accumulatedLiters > 0 else { return nil }
+                return delta / accumulatedLiters
+            } else {
+                accumulatedLiters += max(0, prev.liters)
+            }
+            cursor -= 1
+        }
+        return nil
     }
 }
