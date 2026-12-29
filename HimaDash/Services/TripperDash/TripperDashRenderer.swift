@@ -284,68 +284,132 @@ final class TripperDashRenderer {
 
     // MARK: - Mode 3: Off-Road Compass (Ripio / Ruta 40)
 
+    private func compassMeta(for degrees: Double) -> (short: String, full: String, left: String, right: String) {
+        let shorts = ["N", "NE", "E", "SE", "S", "SO", "O", "NO"]
+        let fulls = ["NORTE", "NORESTE", "ESTE", "SURESTE", "SUR", "SUROESTE", "OESTE", "NOROESTE"]
+        let norm = (degrees.truncatingRemainder(dividingBy: 360) + 360).truncatingRemainder(dividingBy: 360)
+        let idx = Int((norm / 45.0).rounded()) % 8
+        return (shorts[idx], fulls[idx], shorts[(idx + 7) % 8], shorts[(idx + 1) % 8])
+    }
+
     private func drawCompassMode(ctx: CGContext, rect: CGRect, center: CGPoint, radius: CGFloat, state: NavigationDisplayState, pulse: Bool) {
-        let isSplit = rect.width > rect.height
-        if isSplit {
+        if rect.width > rect.height {
+            // Option 4: Barra Táctica + Doble Tarjeta (zero layout jump when radar alert activates!)
             drawTacticalGrid(ctx: ctx, rect: rect)
+
+            let norm = (state.courseDegrees.truncatingRemainder(dividingBy: 360) + 360).truncatingRemainder(dividingBy: 360)
+            let meta = compassMeta(for: norm)
+            let degInt = Int(norm.rounded()) % 360
+
+            // Slimmer top directional pill bar safely inside the upper semicircle border
+            let barW: CGFloat = 214
+            let barH: CGFloat = 34
+            let barRect = CGRect(x: center.x - barW * 0.5, y: 84, width: barW, height: barH)
+            drawRoundedPanel(ctx: ctx, rect: barRect, fill: UIColor.white.withAlphaComponent(0.06), stroke: UIColor.white.withAlphaComponent(0.20), radius: 17)
+
+            drawText("← \(meta.left)", in: CGRect(x: barRect.minX + 12, y: barRect.minY + 9, width: 52, height: 18), font: .systemFont(ofSize: 11.5, weight: .bold), color: UIColor.white.withAlphaComponent(0.58), align: .left)
+            drawText("\(meta.short) \(degInt)°", in: CGRect(x: center.x - 46, y: barRect.minY + 8, width: 92, height: 20), font: .monospacedDigitSystemFont(ofSize: 14.5, weight: .black), color: HimaTheme.uiAmber, align: .center)
+            drawText("\(meta.right) →", in: CGRect(x: barRect.maxX - 64, y: barRect.minY + 9, width: 52, height: 18), font: .systemFont(ofSize: 11.5, weight: .bold), color: UIColor.white.withAlphaComponent(0.58), align: .right)
+
+            // Sliding red North indicator dot along bottom edge of top pill bar
+            let rawDiff = (0 - norm).truncatingRemainder(dividingBy: 360)
+            let nDiff = (rawDiff + 540).truncatingRemainder(dividingBy: 360) - 180
+            let dotNorm = max(-1.0, min(1.0, nDiff / 120.0))
+            let dotX = center.x + CGFloat(dotNorm) * 84.0
+            let dotY = barRect.maxY
+            ctx.setFillColor(HimaTheme.uiAlertRed.cgColor)
+            ctx.fillEllipse(in: CGRect(x: dotX - 4.5, y: dotY - 4.5, width: 9, height: 9))
+
+            // Two balanced glass cards (y = 130..236, x = 99..427)
+            let cardY: CGFloat = 130
+            let cardH: CGFloat = 106
+            let cardW: CGFloat = 158
+            let gap: CGFloat = 12
+            let leftRect = CGRect(x: center.x - cardW - gap * 0.5, y: cardY, width: cardW, height: cardH)
+            let rightRect = CGRect(x: center.x + gap * 0.5, y: cardY, width: cardW, height: cardH)
+
+            // Left Card: Heading
+            drawRoundedPanel(ctx: ctx, rect: leftRect, fill: UIColor(hex: "#121822").withAlphaComponent(0.88), stroke: HimaTheme.uiRouteCyan.withAlphaComponent(0.45), radius: 18)
+            let leftAccent = UIBezierPath(roundedRect: CGRect(x: leftRect.minX + 18, y: leftRect.minY + 11, width: cardW - 36, height: 4), cornerRadius: 2)
+            ctx.setFillColor(HimaTheme.uiAmber.cgColor)
+            ctx.addPath(leftAccent.cgPath)
+            ctx.fillPath()
+
+            drawText(meta.short, in: CGRect(x: leftRect.minX + 8, y: leftRect.minY + 20, width: cardW - 16, height: 50), font: .systemFont(ofSize: 44, weight: .black), color: .white, align: .center)
+            drawText("\(meta.full) • \(degInt)°", in: CGRect(x: leftRect.minX + 8, y: leftRect.minY + 74, width: cardW - 16, height: 20), font: .monospacedDigitSystemFont(ofSize: 12.5, weight: .bold), color: HimaTheme.uiRouteCyan, align: .center)
+
+            // Right Card: Morphs in-place between status and active radar alert
+            if let alert = state.activeRadarAlert {
+                let colors = radarColors(for: alert, pulse: pulse)
+                drawRoundedPanel(ctx: ctx, rect: rightRect, fill: colors.fill, stroke: colors.stroke, radius: 18)
+
+                let title = alert.isOverspeeding ? "¡BAJÁ!" : alert.kind.shortLabel
+                drawText(title, in: CGRect(x: rightRect.minX + 14, y: rightRect.minY + 14, width: cardW - 64, height: 18), font: .systemFont(ofSize: 12, weight: .black), color: .white, align: .left)
+                drawText(GeoMath.formatDistanceCompact(alert.distanceMeters), in: CGRect(x: rightRect.minX + 14, y: rightRect.minY + 38, width: cardW - 58, height: 32), font: .monospacedDigitSystemFont(ofSize: 26, weight: .black), color: .white, align: .left)
+                let camLabel = alert.name.isEmpty ? "Radar detectado" : alert.name
+                drawText(camLabel, in: CGRect(x: rightRect.minX + 14, y: rightRect.minY + 74, width: cardW - 28, height: 18), font: .systemFont(ofSize: 11.5, weight: .bold), color: UIColor.white.withAlphaComponent(0.90), align: .left)
+
+                if let limit = alert.speedLimitKmh {
+                    drawSpeedLimitSign(ctx: ctx, center: CGPoint(x: rightRect.maxX - 30, y: rightRect.minY + 34), radius: 21, limit: limit)
+                } else if let icon = UIImage(systemName: alert.kind.systemImage)?.withTintColor(.white, renderingMode: .alwaysOriginal) {
+                    icon.draw(in: CGRect(x: rightRect.maxX - 44, y: rightRect.minY + 20, width: 28, height: 28))
+                }
+            } else {
+                drawRoundedPanel(ctx: ctx, rect: rightRect, fill: UIColor(hex: "#121822").withAlphaComponent(0.88), stroke: HimaTheme.uiSafeGreen.withAlphaComponent(0.45), radius: 18)
+                let rightAccent = UIBezierPath(roundedRect: CGRect(x: rightRect.minX + 18, y: rightRect.minY + 11, width: cardW - 36, height: 4), cornerRadius: 2)
+                ctx.setFillColor(HimaTheme.uiSafeGreen.cgColor)
+                ctx.addPath(rightAccent.cgPath)
+                ctx.fillPath()
+
+                let statusLabel = state.nearestRadarDistanceMeters != nil ? "PRÓX. RADAR" : "SIN RADARES"
+                let mainDist = state.nearestRadarDistanceMeters.map { GeoMath.formatDistanceCompact($0) } ?? "LIMPIO"
+                drawText(statusLabel, in: CGRect(x: rightRect.minX + 8, y: rightRect.minY + 20, width: cardW - 16, height: 16), font: .systemFont(ofSize: 11, weight: .black), color: HimaTheme.uiSafeGreen, align: .center)
+                drawText(mainDist, in: CGRect(x: rightRect.minX + 8, y: rightRect.minY + 38, width: cardW - 16, height: 34), font: .monospacedDigitSystemFont(ofSize: 28, weight: .black), color: .white, align: .center)
+                drawText("ALT \(Int(state.altitudeMeters.rounded())) m s.n.m.", in: CGRect(x: rightRect.minX + 8, y: rightRect.minY + 75, width: cardW - 16, height: 18), font: .systemFont(ofSize: 12.5, weight: .bold), color: HimaTheme.uiAmber, align: .center)
+            }
+
+            drawSplitFooterStrip(ctx: ctx, rect: rect, center: center, state: state)
+            return
         }
-        let alert = isSplit ? state.activeRadarAlert : nil
-        let compassCenter = isSplit ? CGPoint(x: alert != nil ? 190 : center.x, y: alert != nil ? 174 : 154) : center
-        let compassR: CGFloat = isSplit ? (alert != nil ? 74 : 88) : min(rect.width, rect.height) * 0.37
+
+        // Round 480x480 compass layout
+        let compassCenter = center
+        let compassR = min(rect.width, rect.height) * 0.37
 
         ctx.setStrokeColor(UIColor(white: 0.32, alpha: 1).cgColor)
-        ctx.setLineWidth(alert != nil ? 2.5 : 2)
+        ctx.setLineWidth(2)
         ctx.strokeEllipse(in: CGRect(x: compassCenter.x - compassR, y: compassCenter.y - compassR, width: compassR * 2, height: compassR * 2))
 
-        // Rotating tick marks relative to rider heading
-        let stepDeg = isSplit ? 30 : 15
-        for deg in stride(from: 0, to: 360, by: stepDeg) {
+        for deg in stride(from: 0, to: 360, by: 15) {
             let relDeg = Double(deg) - state.courseDegrees - 90.0
             let rad = GeoMath.degreesToRadians(relDeg)
             let isMajor = deg % 90 == 0
             let isMid = deg % 45 == 0
-            let innerR = compassR - (isMajor ? (isSplit ? 14 : 22) : (isMid ? 12 : 8))
+            let innerR = compassR - (isMajor ? 22 : (isMid ? 12 : 8))
             let p1 = CGPoint(x: compassCenter.x + CGFloat(cos(rad)) * innerR, y: compassCenter.y + CGFloat(sin(rad)) * innerR)
             let p2 = CGPoint(x: compassCenter.x + CGFloat(cos(rad)) * compassR, y: compassCenter.y + CGFloat(sin(rad)) * compassR)
 
             ctx.setStrokeColor((deg == 0 ? HimaTheme.uiAlertRed : (isMajor ? HimaTheme.uiAmber : UIColor(white: 0.55, alpha: 1))).cgColor)
-            ctx.setLineWidth(isMajor ? (isSplit ? 3.5 : 4) : 2)
+            ctx.setLineWidth(isMajor ? 4 : 2)
             ctx.move(to: p1)
             ctx.addLine(to: p2)
             ctx.strokePath()
 
             if isMajor {
                 let label = deg == 0 ? "N" : (deg == 90 ? "E" : (deg == 180 ? "S" : "O"))
-                let lr = compassR - (isSplit ? (alert != nil ? 24 : 28) : 42)
+                let lr = compassR - 42
                 let lx = compassCenter.x + CGFloat(cos(rad)) * lr
                 let ly = compassCenter.y + CGFloat(sin(rad)) * lr
-                let lblFont = isSplit ? (alert != nil ? CGFloat(16) : CGFloat(19)) : CGFloat(21)
-                drawText(label, in: CGRect(x: lx - 14, y: ly - 12, width: 28, height: 24), font: .systemFont(ofSize: lblFont, weight: .black), color: deg == 0 ? HimaTheme.uiAlertRed : HimaTheme.uiAmber, align: .center)
+                drawText(label, in: CGRect(x: lx - 14, y: ly - 12, width: 28, height: 24), font: .systemFont(ofSize: 21, weight: .black), color: deg == 0 ? HimaTheme.uiAlertRed : HimaTheme.uiAmber, align: .center)
             }
         }
 
-        // Fixed top heading triangle
-        let triH: CGFloat = isSplit ? 12 : 16
-        let triW: CGFloat = isSplit ? 8 : 10
         ctx.setFillColor(HimaTheme.uiAmber.cgColor)
         ctx.move(to: CGPoint(x: compassCenter.x, y: compassCenter.y - compassR - 3))
-        ctx.addLine(to: CGPoint(x: compassCenter.x - triW, y: compassCenter.y - compassR - 3 - triH))
-        ctx.addLine(to: CGPoint(x: compassCenter.x + triW, y: compassCenter.y - compassR - 3 - triH))
+        ctx.addLine(to: CGPoint(x: compassCenter.x - 10, y: compassCenter.y - compassR - 19))
+        ctx.addLine(to: CGPoint(x: compassCenter.x + 10, y: compassCenter.y - compassR - 19))
         ctx.closePath()
         ctx.fillPath()
-
-        if isSplit {
-            let degSize: CGFloat = alert != nil ? 20 : 26
-            let altSize: CGFloat = alert != nil ? 12 : 15
-            drawText("\(Int(state.courseDegrees.rounded()))° \(GeoMath.cardinalDirection(for: state.courseDegrees))", in: CGRect(x: compassCenter.x - 62, y: compassCenter.y - (alert != nil ? 14 : 18), width: 124, height: 30), font: .monospacedDigitSystemFont(ofSize: degSize, weight: .black), color: HimaTheme.uiAmber, align: .center)
-            drawText("ALT \(Int(state.altitudeMeters.rounded())) m", in: CGRect(x: compassCenter.x - 62, y: compassCenter.y + (alert != nil ? 12 : 16), width: 124, height: 20), font: .systemFont(ofSize: altSize, weight: .bold), color: HimaTheme.uiRouteCyan, align: .center)
-
-            if let alert {
-                drawSplitRadarCard(ctx: ctx, center: CGPoint(x: 364, y: 180), alert: alert, pulse: pulse)
-            }
-            drawSplitFooterStrip(ctx: ctx, rect: rect, center: center, state: state)
-            return
-        }
 
         // Round 480x480 center telemetry
         drawText("\(Int(state.courseDegrees.rounded()))° \(GeoMath.cardinalDirection(for: state.courseDegrees))", in: CGRect(x: center.x - 110, y: center.y - 52, width: 220, height: 34), font: .monospacedDigitSystemFont(ofSize: 28, weight: .bold), color: HimaTheme.uiAmber, align: .center)
