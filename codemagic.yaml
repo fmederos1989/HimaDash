@@ -1,0 +1,121 @@
+workflows:
+  himadash-unsigned-ipa:
+    name: Build Unsigned IPA (Fast - Mac mini M2)
+    max_build_duration: 30
+    instance_type: mac_mini_m2
+    environment:
+      xcode: latest
+    scripts:
+      - name: Show Xcode version
+        script: xcodebuild -version
+
+      - name: Install XcodeGen
+        script: HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install xcodegen
+
+      - name: Generate Xcode project
+        script: xcodegen generate
+
+      - name: Build Unsigned Release App (iphoneos)
+        script: |
+          set -o pipefail
+          xcodebuild build \
+            -project HimaDash.xcodeproj \
+            -scheme HimaDash \
+            -sdk iphoneos \
+            -configuration Release \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Package Unsigned IPA
+        script: |
+          APP_PATH="build/DerivedData/Build/Products/Release-iphoneos/HimaDash.app"
+          if [ ! -d "$APP_PATH" ]; then
+            echo "Error: HimaDash.app not found at $APP_PATH"
+            exit 1
+          fi
+          rm -rf Payload build/HimaDash-Unsigned.ipa
+          mkdir -p Payload
+          cp -r "$APP_PATH" Payload/
+          zip -r build/HimaDash-Unsigned.ipa Payload
+          rm -rf Payload
+          ls -lh build/HimaDash-Unsigned.ipa
+    artifacts:
+      - build/HimaDash-Unsigned.ipa
+
+  himadash-test-and-ipa:
+    name: Run Unit Tests & Build Unsigned IPA
+    max_build_duration: 45
+    instance_type: mac_mini_m2
+    environment:
+      xcode: latest
+    scripts:
+      - name: Show Xcode & Simulator Runtimes
+        script: |
+          xcodebuild -version
+          xcrun simctl list runtimes
+
+      - name: Install XcodeGen
+        script: HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install xcodegen
+
+      - name: Generate Xcode project
+        script: xcodegen generate
+
+      - name: Run Unit Tests (iOS Simulator)
+        script: |
+          set -o pipefail
+          SIM_ID=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys, re
+          data = json.load(sys.stdin).get("devices", {})
+          candidates = []
+          for runtime, devs in data.items():
+              if "iOS" not in runtime:
+                  continue
+              nums = tuple(int(x) for x in re.findall(r"\d+", runtime))
+              for d in devs:
+                  if d.get("isAvailable") and "iPhone" in d.get("name", ""):
+                      candidates.append((nums, d.get("name", ""), d.get("udid", "")))
+          candidates.sort(key=lambda x: (x[0], x[1]), reverse=True)
+          print(candidates[0][2] if candidates else "")
+          ')
+          if [ -z "$SIM_ID" ]; then
+            echo "Error: No available iPhone simulator found"
+            xcrun simctl list devices available
+            exit 1
+          fi
+          echo "Using simulator destination: platform=iOS Simulator,id=$SIM_ID"
+          xcodebuild test \
+            -project HimaDash.xcodeproj \
+            -scheme HimaDash \
+            -destination "platform=iOS Simulator,id=$SIM_ID" \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Build Unsigned Release App (iphoneos)
+        script: |
+          set -o pipefail
+          xcodebuild build \
+            -project HimaDash.xcodeproj \
+            -scheme HimaDash \
+            -sdk iphoneos \
+            -configuration Release \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Package Unsigned IPA
+        script: |
+          APP_PATH="build/DerivedData/Build/Products/Release-iphoneos/HimaDash.app"
+          if [ ! -d "$APP_PATH" ]; then
+            echo "Error: HimaDash.app not found at $APP_PATH"
+            exit 1
+          fi
+          rm -rf Payload build/HimaDash-Unsigned.ipa
+          mkdir -p Payload
+          cp -r "$APP_PATH" Payload/
+          zip -r build/HimaDash-Unsigned.ipa Payload
+          rm -rf Payload
+          ls -lh build/HimaDash-Unsigned.ipa
+    artifacts:
+      - build/HimaDash-Unsigned.ipa

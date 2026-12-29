@@ -21,7 +21,15 @@ Combina:
 
 ## Compilar e instalar en iPhone desde Windows (sin Mac)
 
-El proyecto usa **XcodeGen** (`project.yml`) + **GitHub Actions (macOS-15 / Xcode 16)** para ejecutar los tests unitarios y generar automáticamente el archivo **`HimaDash-Unsigned.ipa`**.
+El proyecto usa **XcodeGen** (`project.yml`) y soporta **Codemagic** (recomendado si GitHub Actions tiene cola) y **GitHub Actions**.
+
+### Opción rápida sin cola: Codemagic (Mac mini M2 gratis)
+1. Entrá a [codemagic.io](https://codemagic.io) e iniciá sesión con tu cuenta de **GitHub**.
+2. Tocá **Add application** → elegí **`fmederos1989/HimaDash`** (Codemagic detecta automáticamente [codemagic.yaml](codemagic.yaml)).
+3. Elegí el workflow **`himadash-unsigned-ipa`** (`Build Unsigned IPA (Fast - Mac mini M2)`) y tocá **Start new build**.
+4. En ~3 minutos vas a poder descargar **`HimaDash-Unsigned.ipa`** directo desde **Artifacts** (también tenés **`himadash-test-and-ipa`** si querés correr los tests unitarios antes).
+
+### Opción alternativa: GitHub Actions
 
 ### 1. Subir el proyecto a GitHub
 En PowerShell dentro de esta carpeta (`AppHima450`):
