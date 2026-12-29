@@ -7,6 +7,7 @@ import UIKit
 enum CameraKind: String, CaseIterable, Codable, Identifiable {
     case fixedRadar
     case mobileRadar
+    case sectionRadar
     case redLightCamera
     case policeControl
     case hazard
@@ -19,6 +20,7 @@ enum CameraKind: String, CaseIterable, Codable, Identifiable {
         switch self {
         case .fixedRadar: return "Radar Fijo"
         case .mobileRadar: return "Radar Móvil"
+        case .sectionRadar: return "Radar de Tramo"
         case .redLightCamera: return "Fotomulta Semáforo"
         case .policeControl: return "Control Policial"
         case .hazard: return "Peligro / Ripio"
@@ -31,6 +33,7 @@ enum CameraKind: String, CaseIterable, Codable, Identifiable {
         switch self {
         case .fixedRadar: return "RADAR"
         case .mobileRadar: return "MÓVIL"
+        case .sectionRadar: return "TRAMO"
         case .redLightCamera: return "SEMÁF."
         case .policeControl: return "CONTROL"
         case .hazard: return "PELIGRO"
@@ -43,6 +46,7 @@ enum CameraKind: String, CaseIterable, Codable, Identifiable {
         switch self {
         case .fixedRadar: return "radar fijo"
         case .mobileRadar: return "radar móvil"
+        case .sectionRadar: return "radar de velocidad promedio"
         case .redLightCamera: return "fotomulta de semáforo"
         case .policeControl: return "control policial"
         case .hazard: return "peligro en el camino"
@@ -55,6 +59,7 @@ enum CameraKind: String, CaseIterable, Codable, Identifiable {
         switch self {
         case .fixedRadar: return "camera.metering.spot"
         case .mobileRadar: return "wave.3.right.circle.fill"
+        case .sectionRadar: return "speedometer"
         case .redLightCamera: return "light.beacon.max.fill"
         case .policeControl: return "shield.lefthalf.filled"
         case .hazard: return "exclamationmark.triangle.fill"
@@ -67,6 +72,7 @@ enum CameraKind: String, CaseIterable, Codable, Identifiable {
         switch self {
         case .fixedRadar: return "#FF3B30"
         case .mobileRadar: return "#FF9500"
+        case .sectionRadar: return "#FF2D55"
         case .redLightCamera: return "#FF2D55"
         case .policeControl: return "#0A84FF"
         case .hazard: return "#F5A623"
@@ -85,7 +91,7 @@ enum CameraKind: String, CaseIterable, Codable, Identifiable {
 
     var isEnforcedSpeedAlert: Bool {
         switch self {
-        case .fixedRadar, .mobileRadar, .redLightCamera, .policeControl:
+        case .fixedRadar, .mobileRadar, .sectionRadar, .redLightCamera, .policeControl:
             return true
         case .hazard, .speedBump, .fuel:
             return false

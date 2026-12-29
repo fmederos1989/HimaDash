@@ -32,7 +32,8 @@ struct TripperDashConfig: Codable, Equatable {
     var skipRSAHandshake: Bool = true
     var rsaPublicKeyPEM: String = ""
     var autoConnect: Bool = false
-    var keepScreenAwake: Bool = true
+    var keepScreenAwake: Bool = false
+    var keepAliveWhenLocked: Bool = true
 
     private static let storageKey = "com.himadash.tripperDashConfig.v1"
 

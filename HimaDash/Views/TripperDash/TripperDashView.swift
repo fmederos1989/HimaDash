@@ -77,11 +77,16 @@ struct TripperDashView: View {
                                     }
                                     .frame(width: 284, height: 154)
 
-                                    // Authentic Himalayan 450 Golden Line Divider
+                                    // Authentic Himalayan 450 Golden Line Divider (shows real Open-Meteo temp + locked status!)
                                     HStack {
                                         Text(String(format: "TRIP %.1f km", appState.recorder.distanceMeters / 1000.0))
                                         Spacer()
-                                        Text(appState.tripperManager.connectionState == .projecting ? "TFT EN VIVO" : "K1G SIM")
+                                        if let wx = appState.weatherService.currentWeather {
+                                            Text("\(Int(wx.temperatureC.rounded()))°C")
+                                                .foregroundStyle(.white.opacity(0.85))
+                                            Spacer()
+                                        }
+                                        Text(appState.tripperManager.isBackgroundKeepAliveActive ? "BG LOCK OK" : (appState.tripperManager.connectionState == .projecting ? "TFT VIVO" : "K1G SIM"))
                                             .foregroundStyle(HimaTheme.safeGreen)
                                     }
                                     .font(.system(size: 8.5, weight: .bold, design: .monospaced))
@@ -348,6 +353,11 @@ struct TripperDashView: View {
                 Text("IP \(appState.tripperManager.config.dashIP) • UDP \(appState.tripperManager.config.controlPort)/\(appState.tripperManager.config.videoPort) • Wi-Fi \(appState.tripperManager.isWiFiAvailable ? "OK" : "Off")")
                     .font(.caption)
                     .foregroundStyle(HimaTheme.textSecondary)
+                if appState.tripperManager.config.keepAliveWhenLocked {
+                    Text("🔒 Proyección continua con pantalla bloqueada activa")
+                        .font(.caption2.bold())
+                        .foregroundStyle(HimaTheme.safeGreen)
+                }
             }
             Spacer()
             Button("Config") {

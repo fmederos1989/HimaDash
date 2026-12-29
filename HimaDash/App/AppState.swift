@@ -13,11 +13,22 @@ final class AppState: ObservableObject {
     let tripperManager = TripperDashManager()
     let overpassService = OverpassRadarService()
     let roadSpeedService = RoadSpeedLimitService()
+    let weatherService = WeatherService()
+    let safetyService = SafetyService()
+    let musicService = MusicControlService()
 
     @Published var selectedTab: Int = 0
     @Published var showQuickReportSheet: Bool = false
+    @Published var isPocketModeActive: Bool = false
+    @Published var isPreparingOffline: Bool = false
+    @Published var offlinePrepStatus: String?
     @Published var toastMessage: String?
     @Published var lastMapSnapshot: UIImage?
+    @Published var motorcycleOdometerKm: Double = UserDefaults.standard.double(forKey: "com.himadash.motoOdometerKm") > 0 ? UserDefaults.standard.double(forKey: "com.himadash.motoOdometerKm") : 4218.0 {
+        didSet {
+            UserDefaults.standard.set(motorcycleOdometerKm, forKey: "com.himadash.motoOdometerKm")
+        }
+    }
 
     private var cachedCameras: [SpeedCamera] = []
     private var modelContext: ModelContext?
@@ -33,6 +44,15 @@ final class AppState: ObservableObject {
 
         radarEngine.attach(voiceService: voiceService)
         navigationEngine.attach(voiceService: voiceService)
+        safetyService.onSpeakAlert = { [weak self] msg in
+            self?.voiceService.speak(msg, force: true)
+        }
+        safetyService.currentSpeedProvider = { [weak self] in
+            self?.locationEngine.speedKmh ?? 0
+        }
+        safetyService.currentLocationProvider = { [weak self] in
+            self?.locationEngine.currentLocation?.coordinate
+        }
 
         locationEngine.onLocationUpdate = { [weak self] location in
             guard let self else { return }
@@ -49,6 +69,18 @@ final class AppState: ObservableObject {
                 cameras: self.cachedCameras,
                 radarEngine: self.radarEngine
             )
+            // Keep background CPU tile map synced with active route/GPX & cameras
+            if self.navigationEngine.isFollowingGPXTrack {
+                self.tripperManager.tileMapRenderer.activeRouteCoordinates = self.navigationEngine.activeGPXCoordinates
+            } else if let route = self.navigationEngine.activeRoute {
+                let count = route.polyline.pointCount
+                var coords = Array(repeating: kCLLocationCoordinate2DInvalid, count: count)
+                route.polyline.getCoordinates(&coords, range: NSRange(location: 0, length: count))
+                self.tripperManager.tileMapRenderer.activeRouteCoordinates = coords
+            }
+            Task {
+                await self.weatherService.refreshCurrent(at: location.coordinate)
+            }
         }
 
         tripperManager.stateProvider = { [weak self] in
@@ -92,14 +124,56 @@ final class AppState: ObservableObject {
         // Request location updates on startup
         locationEngine.requestPermissionAndStart()
 
-        // Seed sample radars if database is empty on first launch
+        // Seed sample radars and default Himalayan 450 maintenance items if empty
         seedInitialSampleIfEmpty()
+        seedDefaultGarageIfEmpty()
     }
 
     func refreshCameraCache() {
         guard let modelContext else { return }
         let descriptor = FetchDescriptor<SpeedCamera>()
         cachedCameras = (try? modelContext.fetch(descriptor)) ?? []
+        tripperManager.tileMapRenderer.cameraMarkers = cachedCameras
+            .filter { $0.isEnabled }
+            .map { (coord: $0.coordinate, limit: $0.speedLimitKmh, colorHex: $0.kind.colorHex) }
+    }
+
+    private func seedDefaultGarageIfEmpty() {
+        guard let modelContext else { return }
+        let existing = (try? modelContext.fetch(FetchDescriptor<MaintenanceItem>())) ?? []
+        if existing.isEmpty {
+            for item in MaintenanceItem.defaultHimalayan450Items(currentOdoKm: motorcycleOdometerKm) {
+                modelContext.insert(item)
+            }
+            try? modelContext.save()
+        }
+        let favs = (try? modelContext.fetch(FetchDescriptor<FavoritePlace>())) ?? []
+        if favs.isEmpty {
+            modelContext.insert(FavoritePlace(name: "Casa", iconName: "house.fill", latitude: -34.9011, longitude: -56.1645))
+            modelContext.insert(FavoritePlace(name: "Taller RE", iconName: "wrench.and.screwdriver.fill", latitude: -34.8920, longitude: -56.1229))
+            try? modelContext.save()
+        }
+    }
+
+    func prepareRouteOffline(coords: [CLLocationCoordinate2D]) {
+        guard !isPreparingOffline, !coords.isEmpty else { return }
+        isPreparingOffline = true
+        offlinePrepStatus = "Descargando mapas y radares…"
+        Task {
+            let tiles = await tripperManager.tileMapRenderer.prefetchTiles(along: coords, zoom: 14)
+            roadSpeedService.prefetch(around: coords)
+            if let mid = coords.dropFirst(coords.count / 2).first {
+                if let osmRadars = try? await overpassService.fetchSpeedCameras(around: mid, halfSpanDegrees: 0.45) {
+                    _ = importCameras(osmRadars)
+                }
+            }
+            if let last = coords.last {
+                await weatherService.refreshDestination(at: last)
+            }
+            offlinePrepStatus = "Listo offline (\(tiles) tiles nuevos + radares)"
+            isPreparingOffline = false
+            showToast("Ruta lista offline para bloquear el cel")
+        }
     }
 
     func addUserReport(kind: CameraKind, speedLimitKmh: Int?, notes: String) {

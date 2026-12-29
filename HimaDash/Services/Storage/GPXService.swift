@@ -1,7 +1,22 @@
 import Foundation
 import CoreLocation
 
+struct ImportedTrackDTO: Sendable {
+    let name: String
+    let coordinates: [CLLocationCoordinate2D]
+}
+
 enum GPXService {
+    static func parseGPXTrack(data: Data) -> ImportedTrackDTO? {
+        let delegate = GPXTrackParserDelegate()
+        let parser = XMLParser(data: data)
+        parser.delegate = delegate
+        parser.parse()
+        guard delegate.coordinates.count >= 2 else { return nil }
+        let title = delegate.trackName.trimmingCharacters(in: .whitespacesAndNewlines)
+        return ImportedTrackDTO(name: title.isEmpty ? "Ruta GPX" : title, coordinates: delegate.coordinates)
+    }
+
     // MARK: - Export Route to GPX 1.1
 
     static func exportRouteToGPX(route: RideRoute) -> String {
@@ -323,5 +338,39 @@ private final class GPXWaypointParserDelegate: NSObject, XMLParserDelegate {
             directionDegrees: nil,
             notes: cleanDesc
         ))
+    }
+}
+
+private final class GPXTrackParserDelegate: NSObject, XMLParserDelegate {
+    var trackName: String = ""
+    var coordinates: [CLLocationCoordinate2D] = []
+    private var inName = false
+    private var capturedName = false
+
+    func parser(_ parser: XMLParser, didStartElement elementName: String, namespaceURI: String?, qualifiedName qName: String?, attributes attributeDict: [String: String] = [:]) {
+        let tag = elementName.lowercased()
+        if tag == "name" && !capturedName {
+            inName = true
+        }
+        if tag == "trkpt" || tag == "rtept" {
+            if let lat = attributeDict["lat"].flatMap(Double.init),
+               let lon = attributeDict["lon"].flatMap(Double.init),
+               GPXService.isValidCoordinate(lat: lat, lon: lon) {
+                coordinates.append(CLLocationCoordinate2D(latitude: lat, longitude: lon))
+            }
+        }
+    }
+
+    func parser(_ parser: XMLParser, foundCharacters string: String) {
+        if inName {
+            trackName += string
+        }
+    }
+
+    func parser(_ parser: XMLParser, didEndElement elementName: String, namespaceURI: String?, qualifiedName qName: String?) {
+        if elementName.lowercased() == "name" && inName {
+            inName = false
+            capturedName = true
+        }
     }
 }

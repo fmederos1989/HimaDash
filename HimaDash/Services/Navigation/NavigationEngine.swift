@@ -12,10 +12,14 @@ final class NavigationEngine: NSObject, ObservableObject, MKLocalSearchCompleter
 
     @Published var isSearchingRoutes: Bool = false
     @Published var isNavigating: Bool = false
+    @Published var isFollowingGPXTrack: Bool = false
+    @Published var avoidTolls: Bool = false
+    @Published var avoidHighways: Bool = false
     @Published var hasArrived: Bool = false
     @Published var searchErrorMessage: String?
 
     @Published var activeRoute: MKRoute?
+    @Published var activeGPXCoordinates: [CLLocationCoordinate2D] = []
     @Published var activeStepIndex: Int = 0
     @Published var currentInstruction: String = ""
     @Published var currentManeuver: ManeuverType = .straight
@@ -136,6 +140,12 @@ final class NavigationEngine: NSObject, ObservableObject, MKLocalSearchCompleter
         request.destination = MKMapItem(placemark: MKPlacemark(coordinate: destination))
         request.transportType = .automobile
         request.requestsAlternateRoutes = true
+        if avoidTolls {
+            request.tollPreference = .avoid
+        }
+        if avoidHighways {
+            request.highwayPreference = .avoid
+        }
 
         do {
             let response = try await MKDirections(request: request).calculate()
@@ -196,10 +206,32 @@ final class NavigationEngine: NSObject, ObservableObject, MKLocalSearchCompleter
         voiceService?.speak("Iniciando ruta hacia \(destinationName). Tiempo estimado \(etaText).", force: true)
     }
 
+    func startFollowingGPXTrack(_ track: ImportedTrackDTO) {
+        guard track.coordinates.count >= 2 else { return }
+        activeRoute = nil
+        activeGPXCoordinates = track.coordinates
+        destinationName = track.name
+        destinationCoordinate = track.coordinates.last
+        isFollowingGPXTrack = true
+        isNavigating = true
+        hasArrived = false
+        currentManeuver = .straight
+        currentInstruction = "Siguiendo GPX: \(track.name)"
+        var totalDist = 0.0
+        for i in 0..<(track.coordinates.count - 1) {
+            totalDist += GeoMath.haversineDistance(track.coordinates[i], track.coordinates[i + 1])
+        }
+        remainingDistanceMeters = totalDist
+        remainingTimeSeconds = totalDist / 13.8
+        voiceService?.speak("Siguiendo traza GPX \(track.name).", force: true)
+    }
+
     func stopNavigation() {
         isNavigating = false
+        isFollowingGPXTrack = false
         hasArrived = false
         activeRoute = nil
+        activeGPXCoordinates = []
         routeOptions = []
         selectedOptionID = nil
         destinationCoordinate = nil
@@ -212,6 +244,30 @@ final class NavigationEngine: NSObject, ObservableObject, MKLocalSearchCompleter
     }
 
     func updateProgress(location: CLLocation, cameras: [SpeedCamera], radarEngine: RadarAlertEngine) {
+        if isFollowingGPXTrack && activeGPXCoordinates.count >= 2 {
+            let coord = location.coordinate
+            let offDist = GeoMath.distanceToPolylineMeters(point: coord, polyline: activeGPXCoordinates)
+            if offDist > 60.0 {
+                offRouteCount += 1
+                if offRouteCount == 4 {
+                    voiceService?.speak("Te saliste de la traza GPX. Volvé al camino marcado.")
+                }
+            } else {
+                offRouteCount = 0
+            }
+            if let dest = destinationCoordinate {
+                let d = GeoMath.haversineDistance(coord, dest)
+                remainingDistanceMeters = d
+                remainingTimeSeconds = d / max(8.0, location.speed > 2 ? location.speed : 12.0)
+                if d < 45.0 {
+                    hasArrived = true
+                    isNavigating = false
+                    isFollowingGPXTrack = false
+                    voiceService?.speak("Completaste la traza GPX \(destinationName).", force: true)
+                }
+            }
+            return
+        }
         guard isNavigating, let route = activeRoute else { return }
 
         let coord = location.coordinate

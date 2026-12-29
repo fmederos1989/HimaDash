@@ -11,6 +11,6 @@ struct HimaDashApp: App {
                 .environmentObject(appState)
                 .preferredColorScheme(.dark)
         }
-        .modelContainer(for: [RideRoute.self, SpeedCamera.self])
+        .modelContainer(for: [RideRoute.self, SpeedCamera.self, FavoritePlace.self, MaintenanceItem.self, FuelLogEntry.self])
     }
 }

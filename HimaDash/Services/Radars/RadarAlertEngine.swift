@@ -141,10 +141,17 @@ enum RadarProximityEvaluator {
 final class RadarAlertEngine: ObservableObject {
     @Published var activeAlert: ActiveRadarAlert?
     @Published var nearestRadarDistanceMeters: Double?
+    @Published var activeSectionAvgSpeedKmh: Double?
+    @Published var activeSectionLimitKmh: Int?
+    @Published var activeSectionName: String?
     @Published var config = RadarEvaluationConfig()
 
     private var announcedStages: [UUID: Set<AlertSeverity>] = [:]
     private var voiceService: VoiceAlertService?
+    private var sectionEntryTime: Date?
+    private var sectionDistanceMeters: Double = 0
+    private var sectionLastLocation: CLLocation?
+    private var activeSectionID: UUID?
 
     func attach(voiceService: VoiceAlertService) {
         self.voiceService = voiceService
@@ -179,6 +186,35 @@ final class RadarAlertEngine: ObservableObject {
 
         nearestRadarDistanceMeters = result.nearestDistanceMeters
         activeAlert = result.alert
+
+        // Track live average speed when entering a section-radar zone (e.g. MTOP Interbalnearia)
+        if let alert = result.alert, alert.kind == .sectionRadar, alert.distanceMeters < 180, activeSectionID == nil {
+            activeSectionID = alert.cameraID
+            activeSectionLimitKmh = alert.speedLimitKmh
+            activeSectionName = alert.name
+            sectionEntryTime = location.timestamp
+            sectionDistanceMeters = 0
+            sectionLastLocation = location
+        }
+        if let entry = sectionEntryTime, let prev = sectionLastLocation {
+            let delta = location.distance(from: prev)
+            if delta > 0.5 && delta < 300 {
+                sectionDistanceMeters += delta
+            }
+            sectionLastLocation = location
+            let elapsed = location.timestamp.timeIntervalSince(entry)
+            if elapsed >= 2.0 {
+                activeSectionAvgSpeedKmh = (sectionDistanceMeters / elapsed) * 3.6
+            }
+            if sectionDistanceMeters >= 2000 || elapsed >= 180 {
+                activeSectionID = nil
+                activeSectionAvgSpeedKmh = nil
+                activeSectionLimitKmh = nil
+                activeSectionName = nil
+                sectionEntryTime = nil
+                sectionLastLocation = nil
+            }
+        }
 
         guard let alert = result.alert else {
             // Prune stale stage tracking when no alert is active

@@ -13,7 +13,8 @@ struct TripperProtocolSettingsView: View {
     @State private var skipRSA = true
     @State private var rsaPEM = ""
     @State private var autoConnect = false
-    @State private var keepAwake = true
+    @State private var keepAwake = false
+    @State private var keepAliveWhenLocked = true
 
     var body: some View {
         NavigationStack {
@@ -38,7 +39,12 @@ struct TripperProtocolSettingsView: View {
                             .frame(width: 90)
                     }
                     Toggle("Auto-conectar al detectar Wi-Fi", isOn: $autoConnect)
+                    Toggle("Mantener vivo con pantalla bloqueada 🔒", isOn: $keepAliveWhenLocked)
+                        .tint(HimaTheme.safeGreen)
                     Toggle("Mantener pantalla encendida al proyectar", isOn: $keepAwake)
+                    Text("Con 'pantalla bloqueada' activo, HimaDash usa audio silencioso + timers DispatchSource + mapa CPU OpenStreetMap en caché para no perder conexión con el Tripper Dash al guardar el iPhone en el bolsillo.")
+                        .font(.caption2)
+                        .foregroundStyle(HimaTheme.textSecondary)
                 }
 
                 Section("Codificador H.264 (VideoToolbox)") {
@@ -150,6 +156,7 @@ struct TripperProtocolSettingsView: View {
                         cfg.rsaPublicKeyPEM = rsaPEM
                         cfg.autoConnect = autoConnect
                         cfg.keepScreenAwake = keepAwake
+                        cfg.keepAliveWhenLocked = keepAliveWhenLocked
                         appState.tripperManager.config = cfg
                         appState.tripperManager.applyUpdatedConfig()
                         dismiss()
@@ -170,6 +177,7 @@ struct TripperProtocolSettingsView: View {
                 rsaPEM = cfg.rsaPublicKeyPEM
                 autoConnect = cfg.autoConnect
                 keepAwake = cfg.keepScreenAwake
+                keepAliveWhenLocked = cfg.keepAliveWhenLocked
             }
         }
     }

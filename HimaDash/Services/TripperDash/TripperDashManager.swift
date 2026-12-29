@@ -1,5 +1,6 @@
 import Foundation
 import Network
+import CoreLocation
 import UIKit
 
 @MainActor
@@ -10,6 +11,8 @@ final class TripperDashManager: ObservableObject {
     @Published var connectionState: TripperConnectionState = .disconnected
     @Published var isWiFiAvailable: Bool = false
     @Published var isSimulatorPreviewActive: Bool = true
+    @Published var isAppInBackground: Bool = false
+    @Published var isBackgroundKeepAliveActive: Bool = false
     @Published var displayMode: DashDisplayMode = .map3D
     @Published var mapZoomSpanLevel: Int = 1 // 0 close, 1 medium, 2 wide
     @Published var latestPreviewFrame: UIImage?
@@ -26,8 +29,11 @@ final class TripperDashManager: ObservableObject {
     var stateProvider: (() -> NavigationDisplayState)?
     var mapSnapshotProvider: (() -> UIImage?)?
 
+    let tileMapRenderer = BackgroundTileMapRenderer()
+    private let keepAliveAudio = BackgroundKeepAliveAudio()
     private let renderer = TripperDashRenderer()
     private let networkQueue = DispatchQueue(label: "com.himadash.tripper.udp", qos: .userInteractive)
+    private let timerQueue = DispatchQueue(label: "com.himadash.tripper.timers", qos: .userInteractive)
     private var pathMonitor: NWPathMonitor?
 
     private var controlConn: NWConnection?
@@ -35,11 +41,13 @@ final class TripperDashManager: ObservableObject {
     private var encoder: H264HardwareEncoder?
     private var packetizer = RTPH264Packetizer()
 
-    private var frameTimer: Timer?
-    private var keepAliveTimer: Timer?
+    private var frameTimer: DispatchSourceTimer?
+    private var keepAliveTimer: DispatchSourceTimer?
     private var controlSequence: UInt16 = 0
     private var lastAlertSentID: UUID?
     private var isTickingFrame: Bool = false
+    private var shouldReconnectWhenWiFiReturns: Bool = false
+    private var lifecycleObservers: [NSObjectProtocol] = []
 
     // Throughput counters
     private var framesInWindow = 0
@@ -47,8 +55,43 @@ final class TripperDashManager: ObservableObject {
     private var lastWindowTime = Date()
 
     init() {
+        startLifecycleObservers()
         startWiFiMonitor()
         startPreviewLoop()
+    }
+
+    private func startLifecycleObservers() {
+        let didBg = NotificationCenter.default.addObserver(
+            forName: UIApplication.didEnterBackgroundNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.isAppInBackground = true
+                if self.connectionState == .projecting {
+                    self.appendLog("BG", "Pantalla bloqueada → usando motor CPU OSM sin cortar RTP.")
+                    if self.config.keepAliveWhenLocked {
+                        self.keepAliveAudio.start()
+                        self.isBackgroundKeepAliveActive = self.keepAliveAudio.isRunning
+                    }
+                }
+            }
+        }
+        let willFg = NotificationCenter.default.addObserver(
+            forName: UIApplication.willEnterForegroundNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.isAppInBackground = false
+                if self.connectionState == .projecting {
+                    self.appendLog("FG", "Pantalla desbloqueada → volviendo a vista en vivo.")
+                }
+            }
+        }
+        lifecycleObservers = [didBg, willFg]
     }
 
     private func startWiFiMonitor() {
@@ -58,7 +101,7 @@ final class TripperDashManager: ObservableObject {
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 self.isWiFiAvailable = available
-                if available && self.config.autoConnect && self.connectionState == .disconnected {
+                if available && (self.config.autoConnect || self.shouldReconnectWhenWiFiReturns) && self.connectionState == .disconnected {
                     self.connectAndProject()
                 }
             }
@@ -68,13 +111,18 @@ final class TripperDashManager: ObservableObject {
     }
 
     func startPreviewLoop() {
-        frameTimer?.invalidate()
-        let interval = 1.0 / Double(max(1, min(15, config.targetFPS)))
-        frameTimer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak self] _ in
+        frameTimer?.cancel()
+        frameTimer = nil
+        let intervalMs = Int(1000.0 / Double(max(1, min(15, config.targetFPS))))
+        let timer = DispatchSource.makeTimerSource(queue: timerQueue)
+        timer.schedule(deadline: .now(), repeating: .milliseconds(max(66, intervalMs)), leeway: .milliseconds(10))
+        timer.setEventHandler { [weak self] in
             Task { @MainActor [weak self] in
                 self?.tickFrame()
             }
         }
+        timer.resume()
+        frameTimer = timer
     }
 
     func applyUpdatedConfig() {
@@ -154,15 +202,18 @@ final class TripperDashManager: ObservableObject {
         videoConn = nil
         encoder?.stop()
         encoder = nil
-        keepAliveTimer?.invalidate()
+        keepAliveTimer?.cancel()
         keepAliveTimer = nil
+        keepAliveAudio.stop()
+        isBackgroundKeepAliveActive = false
         connectionState = .disconnected
         actualFPS = 0
         bytesPerSecond = 0
         UIApplication.shared.isIdleTimerDisabled = false
 
         if !keepPreviewRunning {
-            frameTimer?.invalidate()
+            shouldReconnectWhenWiFiReturns = false
+            frameTimer?.cancel()
             frameTimer = nil
         }
         appendLog("NET", "Desconectado del Tripper Dash.")
@@ -214,19 +265,29 @@ final class TripperDashManager: ObservableObject {
         if newEncoder.start() {
             encoder = newEncoder
             connectionState = .projecting
+            shouldReconnectWhenWiFiReturns = true
+            if config.keepAliveWhenLocked {
+                keepAliveAudio.start()
+                isBackgroundKeepAliveActive = keepAliveAudio.isRunning
+            }
             appendLog("H264", "VideoToolbox activo (\(Int(size.width))×\(Int(size.height)) @ \(config.targetFPS)fps, \(config.bitrateKbps)kbps)")
+            appendLog("BG", config.keepAliveWhenLocked ? "Modo pantalla bloqueada armado (audio silencioso + tiles CPU)." : "Modo pantalla bloqueada desactivado.")
         } else {
             connectionState = .error("VideoToolbox no pudo iniciar")
             appendLog("H264", "Falló inicio de VTCompressionSession.", isError: true)
             return
         }
 
-        keepAliveTimer?.invalidate()
-        keepAliveTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
+        keepAliveTimer?.cancel()
+        let ka = DispatchSource.makeTimerSource(queue: timerQueue)
+        ka.schedule(deadline: .now() + .seconds(1), repeating: .seconds(1), leeway: .milliseconds(50))
+        ka.setEventHandler { [weak self] in
             Task { @MainActor [weak self] in
                 self?.sendKeepAliveAndMetadata()
             }
         }
+        ka.resume()
+        keepAliveTimer = ka
         startPreviewLoop()
     }
 
@@ -242,7 +303,25 @@ final class TripperDashManager: ObservableObject {
         state.displayMode = displayMode
         state.mapZoomSpanLevel = mapZoomSpanLevel
 
-        let mapSnap = (displayMode == .map3D) ? mapSnapshotProvider?() : nil
+        let mapSnap: UIImage?
+        if displayMode == .map3D {
+            if isAppInBackground || UIApplication.shared.applicationState != .active {
+                // Pure CPU tile map rendering — 100% safe when the iPhone screen is locked!
+                let zoom = mapZoomSpanLevel == 0 ? 16 : (mapZoomSpanLevel == 2 ? 13 : 15)
+                let coord = CLLocationCoordinate2D(latitude: state.latitude, longitude: state.longitude)
+                mapSnap = tileMapRenderer.renderMapFrame(
+                    size: config.resolutionPreset.pixelSize,
+                    center: coord,
+                    courseDegrees: state.courseDegrees,
+                    zoom: zoom
+                )
+            } else {
+                mapSnap = mapSnapshotProvider?()
+            }
+        } else {
+            mapSnap = nil
+        }
+
         let (img, pixelBuffer) = renderer.renderFrame(
             size: config.resolutionPreset.pixelSize,
             state: state,

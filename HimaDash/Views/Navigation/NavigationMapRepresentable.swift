@@ -45,6 +45,7 @@ struct NavigationMapRepresentable: UIViewRepresentable {
     let isSimulating: Bool
     let isNavigating: Bool
     let activeRoute: MKRoute?
+    var gpxCoordinates: [CLLocationCoordinate2D] = []
     let alternateOptions: [RouteOption]
     let selectedOptionID: UUID?
     let cameras: [SpeedCamera]
@@ -131,9 +132,8 @@ struct NavigationMapRepresentable: UIViewRepresentable {
                 }
             }
 
-            // Primary route
-            let primaryRoute = activeRoute ?? alternateOptions.first(where: { $0.id == selectedOptionID })?.route ?? alternateOptions.first?.route
-            if let route = primaryRoute {
+            // Primary route (or imported GPX track)
+            if let route = activeRoute ?? alternateOptions.first(where: { $0.id == selectedOptionID })?.route ?? alternateOptions.first?.route {
                 let count = route.polyline.pointCount
                 var coords = Array(repeating: kCLLocationCoordinate2DInvalid, count: count)
                 route.polyline.getCoordinates(&coords, range: NSRange(location: 0, length: count))
@@ -142,6 +142,11 @@ struct NavigationMapRepresentable: UIViewRepresentable {
                     poly.role = .primaryRoute
                     map.addOverlay(poly, level: .aboveRoads)
                 }
+            } else if gpxCoordinates.count >= 2 {
+                var coords = gpxCoordinates
+                let poly = NavPolyline(coordinates: &coords, count: coords.count)
+                poly.role = .primaryRoute
+                map.addOverlay(poly, level: .aboveRoads)
             }
 
             // Live recorded trail
@@ -228,6 +233,8 @@ struct NavigationMapRepresentable: UIViewRepresentable {
             currentCaptureFPS = clamped
             let interval = 1.0 / Double(clamped)
             snapshotTimer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak self, weak map] _ in
+                // Never invoke UIKit drawHierarchy while locked/backgrounded (avoids iOS GPU termination!)
+                guard UIApplication.shared.applicationState == .active else { return }
                 guard let self, let map, map.bounds.width > 40, map.bounds.height > 40 else { return }
                 let size = self.parent.captureSize
                 let aspect = size.width / max(1, size.height)

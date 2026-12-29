@@ -1,12 +1,16 @@
 import SwiftUI
+import SwiftData
 import MapKit
 import CoreLocation
+import UniformTypeIdentifiers
 
 struct SearchDestinationSheet: View {
     @EnvironmentObject private var appState: AppState
     @Environment(\.dismiss) private var dismiss
+    @Query(sort: \FavoritePlace.createdAt) private var favorites: [FavoritePlace]
 
     @State private var query: String = ""
+    @State private var showGPXImporter = false
     @FocusState private var isFocused: Bool
 
     private let quickCategories: [(title: String, query: String, icon: String, color: Color)] = [
@@ -52,6 +56,57 @@ struct SearchDestinationSheet: View {
                     .padding(.horizontal)
 
                     if query.trimmingCharacters(in: .whitespaces).count < 2 {
+                        // Favorites Row (1-tap glove-friendly)
+                        if !favorites.isEmpty {
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 8) {
+                                    ForEach(favorites) { fav in
+                                        Button {
+                                            let origin = appState.locationEngine.currentLocation?.coordinate
+                                            let cams = appState.allCamerasSnapshot()
+                                            dismiss()
+                                            Task {
+                                                await appState.navigationEngine.calculateRoutes(
+                                                    to: fav.coordinate,
+                                                    name: fav.name,
+                                                    from: origin,
+                                                    cameras: cams,
+                                                    radarEngine: appState.radarEngine
+                                                )
+                                            }
+                                        } label: {
+                                            HStack(spacing: 6) {
+                                                Image(systemName: fav.iconName).foregroundStyle(HimaTheme.amber)
+                                                Text(fav.name).font(.caption.bold()).foregroundStyle(.white)
+                                            }
+                                            .padding(.horizontal, 12)
+                                            .frame(height: 36)
+                                            .himaCard(cornerRadius: 18, strokeColor: HimaTheme.amber.opacity(0.45))
+                                        }
+                                    }
+                                }
+                                .padding(.horizontal)
+                            }
+                        }
+
+                        // Import GPX Track Button (Wikiloc / WhatsApp Adventure Route!)
+                        Button {
+                            showGPXImporter = true
+                        } label: {
+                            HStack(spacing: 10) {
+                                Image(systemName: "point.topleft.down.curvedto.point.bottomright.up")
+                                    .foregroundStyle(HimaTheme.safeGreen)
+                                Text("Importar y seguir ruta .GPX (Wikiloc / WhatsApp)")
+                                    .font(.caption.bold())
+                                    .foregroundStyle(.white)
+                                Spacer()
+                                Image(systemName: "doc.badge.plus").foregroundStyle(HimaTheme.safeGreen)
+                            }
+                            .padding(12)
+                            .himaCard(cornerRadius: 14, strokeColor: HimaTheme.safeGreen.opacity(0.45))
+                        }
+                        .padding(.horizontal)
+
                         // Quick Moto POIs
                         LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
                             ForEach(quickCategories, id: \.title) { cat in
@@ -176,6 +231,23 @@ struct SearchDestinationSheet: View {
             }
             .onAppear {
                 isFocused = true
+            }
+            .fileImporter(
+                isPresented: $showGPXImporter,
+                allowedContentTypes: [UTType(filenameExtension: "gpx") ?? .xml, .xml],
+                allowsMultipleSelection: false
+            ) { result in
+                guard case .success(let urls) = result, let url = urls.first else { return }
+                let secured = url.startAccessingSecurityScopedResource()
+                defer { if secured { url.stopAccessingSecurityScopedResource() } }
+                guard let data = try? Data(contentsOf: url),
+                      let track = GPXService.parseGPXTrack(data: data) else {
+                    appState.showToast("No se encontraron puntos de ruta en el GPX")
+                    return
+                }
+                appState.navigationEngine.startFollowingGPXTrack(track)
+                appState.prepareRouteOffline(coords: track.coordinates)
+                dismiss()
             }
         }
     }

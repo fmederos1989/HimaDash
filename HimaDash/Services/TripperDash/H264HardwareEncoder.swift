@@ -85,7 +85,7 @@ final class H264HardwareEncoder {
             frameProps = [kVTEncodeFrameOptionKey_ForceKeyFrame: kCFBooleanTrue as Any]
         }
 
-        VTCompressionSessionEncodeFrame(
+        let status = VTCompressionSessionEncodeFrame(
             session,
             imageBuffer: pixelBuffer,
             presentationTimeStamp: pts,
@@ -94,6 +94,22 @@ final class H264HardwareEncoder {
             sourceFrameRefcon: nil,
             infoFlagsOut: nil
         )
+
+        // Automatically recover VideoToolbox session after iOS lock/unlock transitions
+        if status == kVTInvalidSessionErr || status == kVTVideoEncoderMalfunctionErr {
+            if start() {
+                let retryProps: [CFString: Any] = [kVTEncodeFrameOptionKey_ForceKeyFrame: kCFBooleanTrue as Any]
+                VTCompressionSessionEncodeFrame(
+                    session,
+                    imageBuffer: pixelBuffer,
+                    presentationTimeStamp: CMTime(value: 0, timescale: CMTimeScale(fps)),
+                    duration: CMTime(value: 1, timescale: CMTimeScale(fps)),
+                    frameProperties: retryProps as CFDictionary,
+                    sourceFrameRefcon: nil,
+                    infoFlagsOut: nil
+                )
+            }
+        }
     }
 
     func stop() {

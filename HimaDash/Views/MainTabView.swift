@@ -31,6 +31,12 @@ struct MainTabView: View {
                         Label("Radares", systemImage: "camera.metering.spot")
                     }
                     .tag(3)
+
+                GarageView()
+                    .tabItem {
+                        Label("Mi Hima", systemImage: "wrench.and.screwdriver.fill")
+                    }
+                    .tag(4)
             }
             .tint(HimaTheme.amber)
 
@@ -46,6 +52,63 @@ struct MainTabView: View {
                     .padding(.top, 54)
                     .transition(.move(edge: .top).combined(with: .opacity))
                     .zIndex(99)
+            }
+
+            // Full-screen OLED Pocket Mode (keeps GPS + Tripper Dash streaming at minimum battery!)
+            if appState.isPocketModeActive {
+                ZStack {
+                    Color.black.ignoresSafeArea()
+                    VStack(spacing: 18) {
+                        Image(systemName: "moon.stars.fill")
+                            .font(.system(size: 40))
+                            .foregroundStyle(HimaTheme.amber.opacity(0.65))
+                        Text("MODO BOLSILLO OLED")
+                            .font(.headline.bold())
+                            .foregroundStyle(.white.opacity(0.75))
+                        Text("Tripper Dash y GPS siguen activos.\nTambién podés bloquear el iPhone.")
+                            .font(.caption)
+                            .foregroundStyle(.white.opacity(0.5))
+                            .multilineTextAlignment(.center)
+                        Button("Despertar pantalla") {
+                            appState.isPocketModeActive = false
+                        }
+                        .font(.subheadline.bold())
+                        .foregroundStyle(.black)
+                        .padding(.horizontal, 22)
+                        .padding(.vertical, 12)
+                        .background(HimaTheme.amber)
+                        .clipShape(Capsule())
+                    }
+                }
+                .zIndex(150)
+            }
+
+            // SOS Crash Detection 30-second countdown overlay
+            if appState.safetyService.isCrashCountdownActive {
+                ZStack {
+                    HimaTheme.alertRed.opacity(0.95).ignoresSafeArea()
+                    VStack(spacing: 20) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .font(.system(size: 64))
+                            .foregroundStyle(.white)
+                        Text("POSIBLE CAÍDA DETECTADA")
+                            .font(.title2.bold())
+                            .foregroundStyle(.white)
+                        Text("\(appState.safetyService.countdownSecondsRemaining)")
+                            .font(.system(size: 72, weight: .black, design: .rounded))
+                            .foregroundStyle(.white)
+                        Text("Enviando aviso SOS por WhatsApp al contacto de emergencia…")
+                            .font(.subheadline)
+                            .foregroundStyle(.white.opacity(0.9))
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 32)
+                        Button("ESTOY BIEN — CANCELAR") {
+                            appState.safetyService.cancelCrashAlert()
+                        }
+                        .buttonStyle(GloveButtonStyle(background: .white, foreground: .black))
+                    }
+                }
+                .zIndex(200)
             }
         }
         .animation(.spring(response: 0.35, dampingFraction: 0.8), value: appState.toastMessage)

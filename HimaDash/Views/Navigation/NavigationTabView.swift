@@ -21,6 +21,7 @@ struct NavigationTabView: View {
                 isSimulating: appState.locationEngine.isSimulating,
                 isNavigating: appState.navigationEngine.isNavigating,
                 activeRoute: appState.navigationEngine.activeRoute,
+                gpxCoordinates: appState.navigationEngine.activeGPXCoordinates,
                 alternateOptions: appState.navigationEngine.routeOptions,
                 selectedOptionID: appState.navigationEngine.selectedOptionID,
                 cameras: cameras,
@@ -40,6 +41,66 @@ struct NavigationTabView: View {
                 topHUDArea
                     .padding(.horizontal, 12)
                     .padding(.top, 8)
+
+                // Weather & Wind Chip + Active Section Radar Pill
+                HStack(spacing: 8) {
+                    if let wx = appState.weatherService.currentWeather {
+                        HStack(spacing: 5) {
+                            Image(systemName: wx.symbolName)
+                                .foregroundStyle(HimaTheme.amber)
+                            Text("\(Int(wx.temperatureC.rounded()))°C • \(Int(wx.windSpeedKmh.rounded())) km/h")
+                                .font(.caption2.bold())
+                                .foregroundStyle(.white)
+                            if wx.precipitationProbability >= 25 {
+                                Text("• \(wx.precipitationProbability)% 💧")
+                                    .font(.caption2.bold())
+                                    .foregroundStyle(HimaTheme.routeCyan)
+                            }
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(Color.black.opacity(0.68))
+                        .clipShape(Capsule())
+                    }
+
+                    if let avg = appState.radarEngine.activeSectionAvgSpeedKmh,
+                       let lim = appState.radarEngine.activeSectionLimitKmh {
+                        Text("TRAMO \(Int(avg.rounded()))/\(lim)")
+                            .font(.caption2.bold())
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(avg > Double(lim) ? HimaTheme.alertRed : HimaTheme.warningOrange)
+                            .clipShape(Capsule())
+                    }
+
+                    Spacer()
+
+                    Button {
+                        appState.isPocketModeActive = true
+                    } label: {
+                        Image(systemName: "moon.fill")
+                            .font(.caption.bold())
+                            .foregroundStyle(HimaTheme.amber)
+                            .padding(7)
+                            .background(Color.black.opacity(0.68))
+                            .clipShape(Circle())
+                    }
+
+                    Button {
+                        if let url = appState.safetyService.whatsAppShareURL(coord: appState.locationEngine.currentLocation?.coordinate) {
+                            UIApplication.shared.open(url)
+                        }
+                    } label: {
+                        Image(systemName: "paperplane.fill")
+                            .font(.caption.bold())
+                            .foregroundStyle(HimaTheme.routeCyan)
+                            .padding(7)
+                            .background(Color.black.opacity(0.68))
+                            .clipShape(Circle())
+                    }
+                }
+                .padding(.horizontal, 12)
 
                 // Waze-style Active Radar Alert Card
                 if let alert = appState.radarEngine.activeAlert {
@@ -90,7 +151,9 @@ struct NavigationTabView: View {
                 appState.showToast("Grabación descartada")
             }
             Button("Guardar") {
+                let recordedKm = appState.recorder.distanceMeters / 1000.0
                 if let saved = appState.recorder.finishAndSave(name: pendingRouteName, terrain: pendingTerrain) {
+                    appState.motorcycleOdometerKm += recordedKm
                     appState.showToast("Ruta '\(saved.name)' guardada")
                 }
                 pendingRouteName = ""
@@ -303,6 +366,40 @@ struct NavigationTabView: View {
                 }
             }
 
+            HStack(spacing: 8) {
+                Toggle("Evitar peajes", isOn: Binding(
+                    get: { appState.navigationEngine.avoidTolls },
+                    set: { appState.navigationEngine.avoidTolls = $0 }
+                ))
+                .font(.caption.bold())
+                .tint(HimaTheme.amber)
+
+                Button {
+                    if let chosen = appState.navigationEngine.selectedOption {
+                        appState.prepareRouteOffline(coords: chosen.coordinates)
+                    }
+                } label: {
+                    Label(appState.isPreparingOffline ? "Bajando…" : "Offline", systemImage: "arrow.down.circle.fill")
+                        .font(.caption.bold())
+                        .foregroundStyle(.black)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(HimaTheme.routeCyan)
+                        .clipShape(Capsule())
+                }
+                .disabled(appState.isPreparingOffline)
+            }
+
+            if let destWx = appState.weatherService.destinationWeather {
+                HStack(spacing: 6) {
+                    Image(systemName: destWx.symbolName).foregroundStyle(HimaTheme.amber)
+                    Text("Destino: \(Int(destWx.temperatureC.rounded()))°C • \(destWx.conditionLabel) • Viento \(Int(destWx.windSpeedKmh.rounded())) km/h")
+                        .font(.caption2)
+                        .foregroundStyle(HimaTheme.textSecondary)
+                    Spacer()
+                }
+            }
+
             HStack(spacing: 10) {
                 Button {
                     if let chosen = appState.navigationEngine.selectedOption {
@@ -458,6 +555,30 @@ struct NavigationTabView: View {
                     }
                 }
             }
+
+            // Glove-friendly Mini Music Controls Bar
+            HStack(spacing: 12) {
+                Image(systemName: "music.note")
+                    .foregroundStyle(HimaTheme.amber)
+                Text(appState.musicService.currentTitle)
+                    .font(.caption.bold())
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                Spacer()
+                Button { appState.musicService.skipPrevious() } label: {
+                    Image(systemName: "backward.fill").foregroundStyle(.white)
+                }
+                Button { appState.musicService.togglePlayPause() } label: {
+                    Image(systemName: appState.musicService.isPlaying ? "pause.fill" : "play.fill")
+                        .foregroundStyle(HimaTheme.amber)
+                }
+                Button { appState.musicService.skipNext() } label: {
+                    Image(systemName: "forward.fill").foregroundStyle(.white)
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .himaCard(cornerRadius: 16)
 
             // Active Navigation Bottom ETA Strip
             if appState.navigationEngine.isNavigating {

@@ -64,4 +64,35 @@ final class GPXServiceTests: XCTestCase {
         XCTAssertTrue(gpx.contains("<trkpt lat=\"-34.600000\" lon=\"-58.380000\">"))
         XCTAssertTrue(gpx.contains("</gpx>"))
     }
+
+    func testGPXTrackImportForAdventureFollow() {
+        let xml = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <gpx version="1.1">
+          <trk>
+            <name>Sierras de Minas Off-Road</name>
+            <trkseg>
+              <trkpt lat="-34.3842" lon="-55.2421"><ele>185</ele></trkpt>
+              <trkpt lat="-34.3510" lon="-55.1200"><ele>240</ele></trkpt>
+              <trkpt lat="-34.3258" lon="-54.9912"><ele>295</ele></trkpt>
+            </trkseg>
+          </trk>
+        </gpx>
+        """
+        let track = GPXService.parseGPXTrack(data: Data(xml.utf8))
+        XCTAssertNotNil(track)
+        XCTAssertEqual(track?.name, "Sierras de Minas Off-Road")
+        XCTAssertEqual(track?.coordinates.count, 3)
+    }
+
+    func testGarageFuelSummaryCalculation() {
+        let logs = [
+            FuelLogEntry(odometerKm: 4000, liters: 10),
+            FuelLogEntry(odometerKm: 4300, liters: 12, priceTotal: 900)
+        ]
+        let summary = GarageStats.computeFuelSummary(entries: logs)
+        XCTAssertEqual(summary.averageKmPerLiter, 25.0, accuracy: 0.1)
+        XCTAssertEqual(summary.estimatedRangeKm, 425.0, accuracy: 1.0)
+        XCTAssertEqual(summary.costPerKm, 3.0, accuracy: 0.05)
+    }
 }

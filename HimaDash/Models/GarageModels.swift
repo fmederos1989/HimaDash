@@ -1,0 +1,194 @@
+import Foundation
+import SwiftData
+import SwiftUI
+import CoreLocation
+
+enum MaintenanceCategory: String, CaseIterable, Codable, Identifiable {
+    case chain
+    case oil
+    case brakes
+    case tires
+    case service
+    case documents
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .chain: return "Cadena"
+        case .oil: return "Aceite"
+        case .brakes: return "Frenos"
+        case .tires: return "Cubiertas"
+        case .service: return "Service"
+        case .documents: return "Documentos"
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .chain: return "link"
+        case .oil: return "drop.fill"
+        case .brakes: return "circle.circle.fill"
+        case .tires: return "circle.dashed"
+        case .service: return "wrench.and.screwdriver.fill"
+        case .documents: return "doc.text.fill"
+        }
+    }
+}
+
+@Model
+final class MaintenanceItem {
+    var id: UUID
+    var title: String
+    var categoryRaw: String
+    var intervalKm: Double
+    var lastDoneKm: Double
+    var lastDoneDate: Date
+    var dueDate: Date?
+    var notes: String
+
+    init(
+        id: UUID = UUID(),
+        title: String,
+        category: MaintenanceCategory,
+        intervalKm: Double,
+        lastDoneKm: Double,
+        lastDoneDate: Date = Date(),
+        dueDate: Date? = nil,
+        notes: String = ""
+    ) {
+        self.id = id
+        self.title = title
+        self.categoryRaw = category.rawValue
+        self.intervalKm = intervalKm
+        self.lastDoneKm = lastDoneKm
+        self.lastDoneDate = lastDoneDate
+        self.dueDate = dueDate
+        self.notes = notes
+    }
+
+    var category: MaintenanceCategory {
+        get { MaintenanceCategory(rawValue: categoryRaw) ?? .service }
+        set { categoryRaw = newValue.rawValue }
+    }
+
+    func remainingKm(currentOdo: Double) -> Double {
+        (lastDoneKm + intervalKm) - currentOdo
+    }
+
+    func progressFraction(currentOdo: Double) -> Double {
+        guard intervalKm > 0 else { return 0 }
+        let used = max(0, currentOdo - lastDoneKm)
+        return min(1.0, used / intervalKm)
+    }
+
+    static func defaultHimalayan450Items(currentOdoKm: Double) -> [MaintenanceItem] {
+        [
+            MaintenanceItem(title: "Lubricar y tensar cadena", category: .chain, intervalKm: 600, lastDoneKm: max(0, currentOdoKm - 320)),
+            MaintenanceItem(title: "Cambio de aceite y filtro", category: .oil, intervalKm: 5000, lastDoneKm: max(0, currentOdoKm - 2100)),
+            MaintenanceItem(title: "Presión y desgaste de cubiertas", category: .tires, intervalKm: 1000, lastDoneKm: max(0, currentOdoKm - 450)),
+            MaintenanceItem(title: "Revisión pastillas de freno", category: .brakes, intervalKm: 5000, lastDoneKm: max(0, currentOdoKm - 2100)),
+            MaintenanceItem(title: "Service oficial Royal Enfield", category: .service, intervalKm: 10000, lastDoneKm: max(0, currentOdoKm - 4200)),
+            MaintenanceItem(title: "Vencimiento SOA / Patente", category: .documents, intervalKm: 0, lastDoneKm: currentOdoKm, dueDate: Calendar.current.date(byAdding: .day, value: 90, to: Date()), notes: "Recordatorio anual")
+        ]
+    }
+}
+
+@Model
+final class FuelLogEntry {
+    var id: UUID
+    var date: Date
+    var odometerKm: Double
+    var liters: Double
+    var priceTotal: Double
+    var stationName: String
+    var isFullTank: Bool
+
+    init(
+        id: UUID = UUID(),
+        date: Date = Date(),
+        odometerKm: Double,
+        liters: Double,
+        priceTotal: Double = 0,
+        stationName: String = "ANCAP",
+        isFullTank: Bool = true
+    ) {
+        self.id = id
+        self.date = date
+        self.odometerKm = odometerKm
+        self.liters = liters
+        self.priceTotal = priceTotal
+        self.stationName = stationName
+        self.isFullTank = isFullTank
+    }
+}
+
+@Model
+final class FavoritePlace {
+    var id: UUID
+    var name: String
+    var iconName: String
+    var latitude: Double
+    var longitude: Double
+    var createdAt: Date
+
+    init(
+        id: UUID = UUID(),
+        name: String,
+        iconName: String = "star.fill",
+        latitude: Double,
+        longitude: Double,
+        createdAt: Date = Date()
+    ) {
+        self.id = id
+        self.name = name
+        self.iconName = iconName
+        self.latitude = latitude
+        self.longitude = longitude
+        self.createdAt = createdAt
+    }
+
+    var coordinate: CLLocationCoordinate2D {
+        CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
+    }
+}
+
+enum GarageStats {
+    static let himalayan450TankLiters: Double = 17.0
+
+    struct FuelSummary: Sendable {
+        let averageKmPerLiter: Double
+        let estimatedRangeKm: Double
+        let costPerKm: Double
+    }
+
+    static func computeFuelSummary(entries: [FuelLogEntry]) -> FuelSummary {
+        let sorted = entries.sorted { $0.odometerKm < $1.odometerKm }
+        guard sorted.count >= 2 else {
+            return FuelSummary(averageKmPerLiter: 25.0, estimatedRangeKm: 25.0 * himalayan450TankLiters, costPerKm: 0)
+        }
+
+        var totalKm = 0.0
+        var totalLiters = 0.0
+        var totalCost = 0.0
+        for i in 1..<sorted.count {
+            let delta = sorted[i].odometerKm - sorted[i - 1].odometerKm
+            if delta > 5 && sorted[i].liters > 0 {
+                totalKm += delta
+                totalLiters += sorted[i].liters
+                totalCost += sorted[i].priceTotal
+            }
+        }
+
+        guard totalLiters > 0 && totalKm > 0 else {
+            return FuelSummary(averageKmPerLiter: 25.0, estimatedRangeKm: 25.0 * himalayan450TankLiters, costPerKm: 0)
+        }
+
+        let avg = totalKm / totalLiters
+        return FuelSummary(
+            averageKmPerLiter: avg,
+            estimatedRangeKm: avg * himalayan450TankLiters,
+            costPerKm: totalCost / totalKm
+        )
+    }
+}
