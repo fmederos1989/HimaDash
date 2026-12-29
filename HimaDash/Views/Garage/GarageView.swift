@@ -1,13 +1,16 @@
 import SwiftUI
 import SwiftData
+import CoreLocation
 
 struct GarageView: View {
     @EnvironmentObject private var appState: AppState
     @Environment(\.modelContext) private var modelContext
     @Query(sort: \MaintenanceItem.title) private var items: [MaintenanceItem]
     @Query(sort: \FuelLogEntry.date, order: .reverse) private var fuelLogs: [FuelLogEntry]
+    @Query(sort: \FavoritePlace.createdAt) private var favorites: [FavoritePlace]
 
     @State private var showFuelSheet = false
+    @State private var showAddFavoriteSheet = false
     @State private var showOdoSheet = false
     @State private var odoDraft = ""
 
@@ -57,6 +60,60 @@ struct GarageView: View {
                         }
                         .padding(.vertical, 6)
                         .listRowBackground(HimaTheme.bgCard)
+                    }
+
+                    // Favorite Destinations
+                    Section("Destinos Favoritos") {
+                        Button {
+                            showAddFavoriteSheet = true
+                        } label: {
+                            Label("Agregar destino favorito", systemImage: "star.fill")
+                                .fontWeight(.bold)
+                                .foregroundStyle(HimaTheme.amber)
+                        }
+                        .listRowBackground(HimaTheme.bgCard)
+
+                        ForEach(favorites) { fav in
+                            HStack(spacing: 10) {
+                                Image(systemName: fav.iconName)
+                                    .foregroundStyle(HimaTheme.amber)
+                                    .frame(width: 24)
+                                Text(fav.name)
+                                    .font(.subheadline.bold())
+                                    .foregroundStyle(.white)
+                                    .lineLimit(1)
+                                Spacer()
+                                Button("Ir") {
+                                    let origin = appState.locationEngine.currentLocation?.coordinate
+                                    let cams = appState.allCamerasSnapshot()
+                                    appState.showToast("Trazando ruta a \(fav.name)…")
+                                    Task {
+                                        await appState.navigationEngine.calculateRoutes(
+                                            to: fav.coordinate,
+                                            name: fav.name,
+                                            from: origin,
+                                            cameras: cams,
+                                            radarEngine: appState.radarEngine
+                                        )
+                                    }
+                                }
+                                .font(.caption.bold())
+                                .foregroundStyle(.black)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 5)
+                                .background(HimaTheme.amber)
+                                .clipShape(Capsule())
+                                .buttonStyle(.plain)
+                            }
+                            .listRowBackground(HimaTheme.bgCard)
+                        }
+                        .onDelete { offsets in
+                            for idx in offsets {
+                                modelContext.delete(favorites[idx])
+                            }
+                            try? modelContext.save()
+                            appState.showToast("Favorito eliminado")
+                        }
                     }
 
                     // Maintenance Checklist
@@ -143,6 +200,9 @@ struct GarageView: View {
             .navigationBarTitleDisplayMode(.inline)
             .sheet(isPresented: $showFuelSheet) {
                 AddFuelSheet(defaultOdo: appState.motorcycleOdometerKm)
+            }
+            .sheet(isPresented: $showAddFavoriteSheet) {
+                AddFavoritePlaceSheet()
             }
             .alert("Actualizar Odómetro", isPresented: $showOdoSheet) {
                 TextField("Kilómetros totales", text: $odoDraft)

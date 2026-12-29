@@ -1,12 +1,16 @@
 import SwiftUI
 import SwiftData
 import MapKit
+import CoreLocation
 
 struct NavigationTabView: View {
     @EnvironmentObject private var appState: AppState
+    @Environment(\.modelContext) private var modelContext
     @Query private var cameras: [SpeedCamera]
+    @Query(sort: \FavoritePlace.createdAt) private var favorites: [FavoritePlace]
 
     @State private var showSearchSheet = false
+    @State private var showSaveFavoriteSheet = false
     @State private var recenterToken = 0
     @State private var showSaveRouteAlert = false
     @State private var pendingRouteName = ""
@@ -143,6 +147,12 @@ struct NavigationTabView: View {
         }
         .sheet(isPresented: $showSearchSheet) {
             SearchDestinationSheet()
+        }
+        .sheet(isPresented: $showSaveFavoriteSheet) {
+            AddFavoritePlaceSheet(
+                initialName: appState.navigationEngine.destinationName,
+                initialCoordinate: appState.navigationEngine.destinationCoordinate
+            )
         }
         .alert("Guardar ruta recorrida", isPresented: $showSaveRouteAlert) {
             TextField("Nombre (ej: Vuelta a Tigre)", text: $pendingRouteName)
@@ -299,6 +309,23 @@ struct NavigationTabView: View {
                         .foregroundStyle(HimaTheme.textSecondary)
                 }
                 Spacer()
+                if let destCoord = appState.navigationEngine.destinationCoordinate {
+                    let existing = favorites.first { GeoMath.haversineDistance($0.coordinate, destCoord) < 80 }
+                    Button {
+                        if let existing {
+                            modelContext.delete(existing)
+                            try? modelContext.save()
+                            appState.showToast("Favorito eliminado")
+                        } else {
+                            showSaveFavoriteSheet = true
+                        }
+                    } label: {
+                        Image(systemName: existing != nil ? "star.fill" : "star")
+                            .font(.title3)
+                            .foregroundStyle(existing != nil ? HimaTheme.amber : HimaTheme.textSecondary)
+                    }
+                    .padding(.trailing, 4)
+                }
                 Button {
                     appState.navigationEngine.stopNavigation()
                     appState.locationEngine.stopSimulation()
