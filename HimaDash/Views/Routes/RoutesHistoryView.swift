@@ -190,7 +190,10 @@ struct RoutesHistoryView: View {
                         .foregroundStyle(HimaTheme.textSecondary)
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, 36)
-                    Toggle("Auto-grabar al salir a rodar (>15 km/h)", isOn: $appState.recorder.autoRecordEnabled)
+                    Toggle("Auto-grabar al salir a rodar (>15 km/h)", isOn: Binding(
+                        get: { appState.recorder.autoRecordEnabled },
+                        set: { appState.recorder.autoRecordEnabled = $0 }
+                    ))
                         .padding()
                         .himaCard(cornerRadius: 16)
                         .padding(.horizontal, 24)
@@ -199,7 +202,10 @@ struct RoutesHistoryView: View {
             } else {
                 List {
                     Section {
-                        Toggle("Auto-grabar al detectar viaje", isOn: $appState.recorder.autoRecordEnabled)
+                        Toggle("Auto-grabar al detectar viaje", isOn: Binding(
+                            get: { appState.recorder.autoRecordEnabled },
+                            set: { appState.recorder.autoRecordEnabled = $0 }
+                        ))
                             .tint(HimaTheme.amber)
                     }
                     .listRowBackground(HimaTheme.bgCard)

@@ -97,10 +97,10 @@ final class H264HardwareEncoder {
 
         // Automatically recover VideoToolbox session after iOS lock/unlock transitions
         if status == kVTInvalidSessionErr || status == kVTVideoEncoderMalfunctionErr {
-            if start() {
+            if start(), let recovered = self.session {
                 let retryProps: [CFString: Any] = [kVTEncodeFrameOptionKey_ForceKeyFrame: kCFBooleanTrue as Any]
                 VTCompressionSessionEncodeFrame(
-                    session,
+                    recovered,
                     imageBuffer: pixelBuffer,
                     presentationTimeStamp: CMTime(value: 0, timescale: CMTimeScale(fps)),
                     duration: CMTime(value: 1, timescale: CMTimeScale(fps)),

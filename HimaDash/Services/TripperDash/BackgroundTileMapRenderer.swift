@@ -199,12 +199,16 @@ final class BackgroundTileMapRenderer {
         if !alreadyFetching {
             Task.detached(priority: .utility) { [weak self] in
                 _ = await self?.downloadAndCacheTile(z: z, x: x, y: y)
-                self?.lock.lock()
-                self?.inFlightTiles.remove(keyStr)
-                self?.lock.unlock()
+                self?.finishInFlightTile(keyStr)
             }
         }
         return nil
+    }
+
+    private func finishInFlightTile(_ key: String) {
+        lock.lock()
+        inFlightTiles.remove(key)
+        lock.unlock()
     }
 
     private func tileFileURL(z: Int, x: Int, y: Int) -> URL {
