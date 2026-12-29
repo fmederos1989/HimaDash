@@ -9,7 +9,10 @@ struct GarageView: View {
     @Query(sort: \FuelLogEntry.date, order: .reverse) private var fuelLogs: [FuelLogEntry]
     @Query(sort: \FavoritePlace.createdAt) private var favorites: [FavoritePlace]
 
+    @AppStorage("himadash.fuel.pricePerLiter") private var currentFuelPricePerLiter: Double = 78.5
     @State private var showFuelSheet = false
+    @State private var showFuelPriceAlert = false
+    @State private var fuelPriceDraft = ""
     @State private var showAddFavoriteSheet = false
     @State private var showOdoSheet = false
     @State private var odoDraft = ""
@@ -126,6 +129,30 @@ struct GarageView: View {
 
                     // Fuel Log (ANCAP / Nafta)
                     Section {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Precio actual de la nafta")
+                                    .font(.caption)
+                                    .foregroundStyle(HimaTheme.textSecondary)
+                                Text(String(format: "$%.1f / L", currentFuelPricePerLiter))
+                                    .font(.headline.bold())
+                                    .foregroundStyle(HimaTheme.amber)
+                            }
+                            Spacer()
+                            Button("Editar $/L") {
+                                fuelPriceDraft = String(format: "%.1f", currentFuelPricePerLiter)
+                                showFuelPriceAlert = true
+                            }
+                            .font(.caption.bold())
+                            .foregroundStyle(.black)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background(HimaTheme.amber)
+                            .clipShape(Capsule())
+                            .buttonStyle(.plain)
+                        }
+                        .listRowBackground(HimaTheme.bgCard)
+
                         Button {
                             showFuelSheet = true
                         } label: {
@@ -135,27 +162,65 @@ struct GarageView: View {
                         }
                         .listRowBackground(HimaTheme.bgCard)
 
-                        ForEach(fuelLogs.prefix(5)) { log in
+                        if !fuelLogs.isEmpty {
+                            let totalLiters = fuelLogs.reduce(0) { $0 + $1.liters }
+                            let totalSpent = fuelLogs.reduce(0) { $0 + $1.priceTotal }
                             HStack {
-                                VStack(alignment: .leading, spacing: 2) {
+                                Text("\(fuelLogs.count) cargas")
+                                Spacer()
+                                Text(String(format: "%.1f L totales", totalLiters))
+                                Spacer()
+                                Text(String(format: "$%.0f total", totalSpent))
+                                    .foregroundStyle(HimaTheme.amber)
+                            }
+                            .font(.caption.bold())
+                            .foregroundStyle(HimaTheme.textSecondary)
+                            .listRowBackground(HimaTheme.bgElevated)
+                        }
+
+                        ForEach(fuelLogs) { log in
+                            let eff = GarageStats.kmPerLiter(for: log, in: fuelLogs)
+                            HStack(spacing: 10) {
+                                VStack(alignment: .leading, spacing: 3) {
                                     Text("\(log.stationName) • \(String(format: "%.1f L", log.liters))")
                                         .font(.subheadline.bold())
                                         .foregroundStyle(.white)
-                                    Text("\(Int(log.odometerKm)) km • \(log.date, style: .date)")
-                                        .font(.caption)
+                                    let unitPrice = log.effectivePricePerLiter
+                                    let priceTxt = unitPrice > 0 ? String(format: " • $%.1f/L", unitPrice) : ""
+                                    Text("\(log.date, style: .date) • \(Int(log.odometerKm.rounded())) km\(priceTxt)")
+                                        .font(.caption2)
                                         .foregroundStyle(HimaTheme.textSecondary)
                                 }
                                 Spacer()
-                                if log.priceTotal > 0 {
-                                    Text(String(format: "$%.0f", log.priceTotal))
-                                        .font(.subheadline.bold())
-                                        .foregroundStyle(HimaTheme.amber)
+                                VStack(alignment: .trailing, spacing: 3) {
+                                    if log.priceTotal > 0 {
+                                        Text(String(format: "$%.0f", log.priceTotal))
+                                            .font(.subheadline.bold())
+                                            .foregroundStyle(HimaTheme.amber)
+                                    }
+                                    if let eff {
+                                        Text(String(format: "%.1f km/L", eff))
+                                            .font(.caption2.bold())
+                                            .foregroundStyle(HimaTheme.safeGreen)
+                                            .padding(.horizontal, 6)
+                                            .padding(.vertical, 2)
+                                            .background(HimaTheme.safeGreen.opacity(0.16))
+                                            .clipShape(Capsule())
+                                    }
                                 }
                             }
+                            .padding(.vertical, 2)
                             .listRowBackground(HimaTheme.bgCard)
                         }
+                        .onDelete { offsets in
+                            for idx in offsets {
+                                modelContext.delete(fuelLogs[idx])
+                            }
+                            try? modelContext.save()
+                            appState.showToast("Carga eliminada")
+                        }
                     } header: {
-                        Text("Combustible (Tanque 17 L)")
+                        Text("Combustible e Historial (Tanque 17 L)")
                     }
 
                     // Safety & SOS
@@ -199,7 +264,23 @@ struct GarageView: View {
             .navigationTitle("Mi Himalayan 450")
             .navigationBarTitleDisplayMode(.inline)
             .sheet(isPresented: $showFuelSheet) {
-                AddFuelSheet(defaultOdo: appState.motorcycleOdometerKm)
+                AddFuelSheet(
+                    defaultOdo: appState.motorcycleOdometerKm,
+                    currentFuelPricePerLiter: $currentFuelPricePerLiter
+                )
+            }
+            .alert("Precio actual de la nafta", isPresented: $showFuelPriceAlert) {
+                TextField("Pesos por litro (ej: 78.5)", text: $fuelPriceDraft)
+                    .keyboardType(.decimalPad)
+                Button("Cancelar", role: .cancel) {}
+                Button("Guardar") {
+                    if let val = Double(fuelPriceDraft.replacingOccurrences(of: ",", with: ".")), val > 0 {
+                        currentFuelPricePerLiter = val
+                        appState.showToast(String(format: "Precio actualizado: $%.1f / L", val))
+                    }
+                }
+            } message: {
+                Text("Se usará para calcular automáticamente el costo en cada nueva carga.")
             }
             .sheet(isPresented: $showAddFavoriteSheet) {
                 AddFavoritePlaceSheet()
@@ -284,41 +365,119 @@ private struct AddFuelSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     let defaultOdo: Double
+    @Binding var currentFuelPricePerLiter: Double
+
     @State private var odoText = ""
+    @State private var pricePerLiterText = ""
     @State private var litersText = "12.5"
-    @State private var priceText = ""
-    @State private var station = "ANCAP"
+    @State private var totalPriceText = ""
+    @State private var station = "ANCAP Super 95"
+    @State private var isUpdatingFromFormula = false
+
+    private let stationPresets = ["ANCAP 95", "ANCAP 97", "AXION", "DISA"]
 
     var body: some View {
         NavigationStack {
             Form {
-                TextField("Odómetro (km)", text: $odoText)
-                    .keyboardType(.decimalPad)
-                TextField("Litros cargados", text: $litersText)
-                    .keyboardType(.decimalPad)
-                TextField("Costo total (opcional)", text: $priceText)
-                    .keyboardType(.decimalPad)
-                TextField("Estación", text: $station)
+                Section("Estación / Combustible") {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(stationPresets, id: \.self) { preset in
+                                Button(preset) {
+                                    station = preset == "ANCAP 95" ? "ANCAP Super 95" : (preset == "ANCAP 97" ? "ANCAP Premium 97" : preset)
+                                }
+                                .font(.caption.bold())
+                                .foregroundStyle(station.contains(preset.components(separatedBy: " ").last ?? preset) ? .black : .white)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 6)
+                                .background(station.contains(preset.components(separatedBy: " ").last ?? preset) ? HimaTheme.amber : HimaTheme.bgElevated)
+                                .clipShape(Capsule())
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(.vertical, 2)
+                    }
+                    TextField("Estación", text: $station)
+                }
+                .listRowBackground(HimaTheme.bgCard)
+
+                Section("Datos de la carga") {
+                    HStack {
+                        Text("Odómetro (km)")
+                        Spacer()
+                        TextField("0", text: $odoText)
+                            .keyboardType(.decimalPad)
+                            .multilineTextAlignment(.trailing)
+                    }
+                    HStack {
+                        Text("Precio actual ($/L)")
+                        Spacer()
+                        TextField("78.5", text: $pricePerLiterText)
+                            .keyboardType(.decimalPad)
+                            .multilineTextAlignment(.trailing)
+                            .foregroundStyle(HimaTheme.amber)
+                            .onChange(of: pricePerLiterText) { _, _ in
+                                recalculateTotal()
+                            }
+                    }
+                    HStack {
+                        Text("Litros cargados")
+                        Spacer()
+                        TextField("12.5", text: $litersText)
+                            .keyboardType(.decimalPad)
+                            .multilineTextAlignment(.trailing)
+                            .onChange(of: litersText) { _, _ in
+                                recalculateTotal()
+                            }
+                    }
+                    HStack {
+                        Text("Costo total ($)")
+                        Spacer()
+                        TextField("0", text: $totalPriceText)
+                            .keyboardType(.decimalPad)
+                            .multilineTextAlignment(.trailing)
+                            .fontWeight(.bold)
+                            .foregroundStyle(HimaTheme.safeGreen)
+                            .onChange(of: totalPriceText) { _, _ in
+                                recalculatePricePerLiter()
+                            }
+                    }
+                }
+                .listRowBackground(HimaTheme.bgCard)
             }
             .scrollContentBackground(.hidden)
             .background(HimaTheme.bgPrimary)
             .navigationTitle("Carga de Nafta")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancelar") { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Guardar") {
-                        let odo = Double(odoText.replacingOccurrences(of: ",", with: ".")) ?? defaultOdo
-                        let liters = Double(litersText.replacingOccurrences(of: ",", with: ".")) ?? 0
-                        let price = Double(priceText.replacingOccurrences(of: ",", with: ".")) ?? 0
+                        let odo = parseNumber(odoText) ?? defaultOdo
+                        let liters = parseNumber(litersText) ?? 0
+                        let unitPrice = parseNumber(pricePerLiterText) ?? currentFuelPricePerLiter
+                        let total = parseNumber(totalPriceText) ?? (liters * unitPrice)
                         guard liters > 0 else { return }
-                        modelContext.insert(FuelLogEntry(odometerKm: odo, liters: liters, priceTotal: price, stationName: station))
+
+                        if unitPrice > 0 {
+                            currentFuelPricePerLiter = unitPrice
+                        }
+                        modelContext.insert(
+                            FuelLogEntry(
+                                odometerKm: odo,
+                                liters: liters,
+                                priceTotal: total,
+                                pricePerLiter: unitPrice,
+                                stationName: station.trimmingCharacters(in: .whitespaces).isEmpty ? "ANCAP" : station
+                            )
+                        )
                         if odo > appState.motorcycleOdometerKm {
                             appState.motorcycleOdometerKm = odo
                         }
                         try? modelContext.save()
-                        appState.showToast("Carga de \(String(format: "%.1f L", liters)) guardada")
+                        appState.showToast(String(format: "Carga: %.1f L • $%.0f", liters, total))
                         dismiss()
                     }
                     .foregroundStyle(HimaTheme.amber)
@@ -327,7 +486,29 @@ private struct AddFuelSheet: View {
             }
             .onAppear {
                 odoText = "\(Int(defaultOdo.rounded()))"
+                pricePerLiterText = String(format: "%.1f", currentFuelPricePerLiter)
+                recalculateTotal()
             }
         }
+    }
+
+    private func parseNumber(_ raw: String) -> Double? {
+        Double(raw.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: "."))
+    }
+
+    private func recalculateTotal() {
+        guard !isUpdatingFromFormula else { return }
+        guard let liters = parseNumber(litersText), let unitPrice = parseNumber(pricePerLiterText), liters > 0, unitPrice > 0 else { return }
+        isUpdatingFromFormula = true
+        totalPriceText = String(format: "%.0f", liters * unitPrice)
+        isUpdatingFromFormula = false
+    }
+
+    private func recalculatePricePerLiter() {
+        guard !isUpdatingFromFormula else { return }
+        guard let liters = parseNumber(litersText), let total = parseNumber(totalPriceText), liters > 0, total > 0 else { return }
+        isUpdatingFromFormula = true
+        pricePerLiterText = String(format: "%.1f", total / liters)
+        isUpdatingFromFormula = false
     }
 }

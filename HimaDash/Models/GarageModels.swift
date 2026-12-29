@@ -101,6 +101,7 @@ final class FuelLogEntry {
     var odometerKm: Double
     var liters: Double
     var priceTotal: Double
+    var pricePerLiter: Double = 0
     var stationName: String
     var isFullTank: Bool
 
@@ -110,6 +111,7 @@ final class FuelLogEntry {
         odometerKm: Double,
         liters: Double,
         priceTotal: Double = 0,
+        pricePerLiter: Double = 0,
         stationName: String = "ANCAP",
         isFullTank: Bool = true
     ) {
@@ -117,9 +119,28 @@ final class FuelLogEntry {
         self.date = date
         self.odometerKm = odometerKm
         self.liters = liters
-        self.priceTotal = priceTotal
+        if priceTotal > 0 {
+            self.priceTotal = priceTotal
+        } else if pricePerLiter > 0 && liters > 0 {
+            self.priceTotal = liters * pricePerLiter
+        } else {
+            self.priceTotal = 0
+        }
+        if pricePerLiter > 0 {
+            self.pricePerLiter = pricePerLiter
+        } else if self.priceTotal > 0 && liters > 0 {
+            self.pricePerLiter = self.priceTotal / liters
+        } else {
+            self.pricePerLiter = 0
+        }
         self.stationName = stationName
         self.isFullTank = isFullTank
+    }
+
+    var effectivePricePerLiter: Double {
+        if pricePerLiter > 0 { return pricePerLiter }
+        if priceTotal > 0 && liters > 0 { return priceTotal / liters }
+        return 0
     }
 }
 
@@ -190,5 +211,14 @@ enum GarageStats {
             estimatedRangeKm: avg * himalayan450TankLiters,
             costPerKm: totalCost / totalKm
         )
+    }
+
+    static func kmPerLiter(for entry: FuelLogEntry, in entries: [FuelLogEntry]) -> Double? {
+        guard entry.liters > 0 else { return nil }
+        let sorted = entries.sorted { $0.odometerKm < $1.odometerKm }
+        guard let idx = sorted.firstIndex(where: { $0.id == entry.id }), idx > 0 else { return nil }
+        let delta = sorted[idx].odometerKm - sorted[idx - 1].odometerKm
+        guard delta > 5 else { return nil }
+        return delta / entry.liters
     }
 }
