@@ -119,7 +119,38 @@ final class TripperDashRenderer {
         let riderY = center.y + radius * 0.16
         drawRiderChevron(ctx: ctx, at: CGPoint(x: center.x, y: riderY), size: 22)
 
-        // Top Maneuver Banner
+        let isSplitViewport = rect.width > rect.height
+
+        // Maneuver Banner: minimalist left-docked badge in 526x300 split-screen (keeps central road ahead wide open!)
+        if isSplitViewport {
+            if state.isNavigating {
+                let badgeRect = CGRect(x: 24, y: 112, width: 152, height: 54)
+                drawRoundedPanel(ctx: ctx, rect: badgeRect, fill: HimaTheme.uiBgCard.withAlphaComponent(0.82), stroke: HimaTheme.uiRouteCyan.withAlphaComponent(0.70), radius: 14)
+
+                if let icon = UIImage(systemName: state.maneuver.systemImage)?.withTintColor(HimaTheme.uiAmber, renderingMode: .alwaysOriginal) {
+                    icon.draw(in: CGRect(x: badgeRect.minX + 9, y: badgeRect.midY - 13, width: 26, height: 26))
+                }
+                let distText = GeoMath.formatDistanceCompact(state.distanceToNextTurnMeters)
+                drawText(distText, in: CGRect(x: badgeRect.minX + 41, y: badgeRect.minY + 9, width: badgeRect.width - 49, height: 20), font: .systemFont(ofSize: 17, weight: .black), color: .white, align: .left)
+                let subText = state.currentInstruction.isEmpty ? "Continuá" : state.currentInstruction
+                drawText(subText, in: CGRect(x: badgeRect.minX + 41, y: badgeRect.minY + 30, width: badgeRect.width - 49, height: 16), font: .systemFont(ofSize: 10.5, weight: .semibold), color: HimaTheme.uiRouteCyan, align: .left)
+            } else {
+                let pillRect = CGRect(x: 24, y: 136, width: 114, height: 30)
+                drawRoundedPanel(ctx: ctx, rect: pillRect, fill: HimaTheme.uiBgCard.withAlphaComponent(0.80), stroke: HimaTheme.uiAmber.withAlphaComponent(0.55), radius: 12)
+                drawText("\(GeoMath.cardinalDirection(for: state.courseDegrees)) \(Int(state.courseDegrees))°", in: pillRect.insetBy(dx: 8, dy: 6), font: .systemFont(ofSize: 13, weight: .bold), color: HimaTheme.uiAmber, align: .center)
+            }
+
+            let stripW = min(rect.width * 0.62, 310)
+            let stripH: CGFloat = 30
+            let stripRect = CGRect(x: center.x - stripW * 0.5, y: rect.maxY - stripH - 7, width: stripW, height: stripH)
+            drawRoundedPanel(ctx: ctx, rect: stripRect, fill: HimaTheme.uiBgCard.withAlphaComponent(0.86), stroke: HimaTheme.uiAmber.withAlphaComponent(0.42), radius: 15)
+            let etaPart = state.isNavigating ? "\(GeoMath.formatETA(remainingSeconds: state.remainingTimeSeconds))  •  \(GeoMath.formatDistanceCompact(state.remainingDistanceMeters))" : "ALT \(Int(state.altitudeMeters)) m"
+            let radarPart = state.nearestRadarDistanceMeters.map { "  •  R \(GeoMath.formatDistanceCompact($0))" } ?? ""
+            drawText(etaPart + radarPart, in: stripRect.insetBy(dx: 10, dy: 6), font: .monospacedDigitSystemFont(ofSize: 12, weight: .bold), color: HimaTheme.uiRouteCyan, align: .center)
+            return
+        }
+
+        // Top Maneuver Banner (round 480x480 mode)
         if state.isNavigating {
             let bannerW = min(rect.width * 0.78, 340)
             let bannerH: CGFloat = 74
@@ -142,22 +173,7 @@ final class TripperDashRenderer {
             drawText("HIMADASH • \(GeoMath.cardinalDirection(for: state.courseDegrees)) \(Int(state.courseDegrees))°", in: pillRect.insetBy(dx: 8, dy: 8), font: .systemFont(ofSize: 14, weight: .bold), color: HimaTheme.uiAmber, align: .center)
         }
 
-        // Bottom HUD Capsule (slim ETA / radar bar when in 526x300 split-screen viewport, full HUD when round)
-        let isSplitViewport = rect.width > rect.height
-        if isSplitViewport {
-            let stripW = min(rect.width * 0.66, 330)
-            let stripH: CGFloat = 34
-            let stripRect = CGRect(x: center.x - stripW * 0.5, y: rect.maxY - stripH - 8, width: stripW, height: stripH)
-            drawRoundedPanel(ctx: ctx, rect: stripRect, fill: HimaTheme.uiBgCard.withAlphaComponent(0.90), stroke: HimaTheme.uiAmber.withAlphaComponent(0.45), radius: 17)
-            let etaPart = state.isNavigating ? "\(GeoMath.formatETA(remainingSeconds: state.remainingTimeSeconds))  •  \(GeoMath.formatDistanceCompact(state.remainingDistanceMeters))" : "ALT \(Int(state.altitudeMeters)) m"
-            let radarPart = state.nearestRadarDistanceMeters.map { "  •  RADAR \(GeoMath.formatDistanceCompact($0))" } ?? ""
-            drawText(etaPart + radarPart, in: stripRect.insetBy(dx: 10, dy: 7), font: .monospacedDigitSystemFont(ofSize: 13, weight: .bold), color: HimaTheme.uiRouteCyan, align: .center)
-            if let limit = state.speedLimitKmh {
-                drawSpeedLimitSign(ctx: ctx, center: CGPoint(x: rect.maxX - 38, y: rect.maxY - 38), radius: 21, limit: limit)
-            }
-            return
-        }
-
+        // Bottom HUD Capsule (round 480x480 mode)
         let hudW = min(rect.width * 0.76, 320)
         let hudH: CGFloat = 76
         let hudRect = CGRect(x: center.x - hudW * 0.5, y: min(rect.maxY - hudH - 22, center.y + radius * 0.44), width: hudW, height: hudH)
@@ -305,7 +321,22 @@ final class TripperDashRenderer {
             ctx.stroke(rect.insetBy(dx: 6, dy: 6))
         }
 
-        // Prominent floating Waze-style alert pill
+        // Minimalist left-docked radar badge in 526x300 split-screen (keeps road ahead unobstructed!)
+        if rect.width > rect.height {
+            let badgeRect = CGRect(x: 24, y: 176, width: 152, height: 54)
+            drawRoundedPanel(ctx: ctx, rect: badgeRect, fill: ringColor.withAlphaComponent(0.94), stroke: .white.withAlphaComponent(0.9), radius: 16)
+            if let limit = alert.speedLimitKmh {
+                drawSpeedLimitSign(ctx: ctx, center: CGPoint(x: badgeRect.minX + 26, y: badgeRect.midY), radius: 18, limit: limit)
+            } else if let icon = UIImage(systemName: alert.kind.systemImage)?.withTintColor(.white, renderingMode: .alwaysOriginal) {
+                icon.draw(in: CGRect(x: badgeRect.minX + 12, y: badgeRect.midY - 14, width: 28, height: 28))
+            }
+            let shortTitle = alert.isOverspeeding ? "¡BAJÁ!" : alert.kind.shortLabel
+            drawText(shortTitle, in: CGRect(x: badgeRect.minX + 52, y: badgeRect.minY + 9, width: badgeRect.width - 58, height: 15), font: .systemFont(ofSize: 11, weight: .black), color: .white, align: .left)
+            drawText(GeoMath.formatDistanceCompact(alert.distanceMeters), in: CGRect(x: badgeRect.minX + 52, y: badgeRect.minY + 24, width: badgeRect.width - 58, height: 22), font: .monospacedDigitSystemFont(ofSize: 18, weight: .black), color: .white, align: .left)
+            return
+        }
+
+        // Prominent floating Waze-style alert pill (round 480x480 mode)
         let pillW = min(rect.width * 0.82, 330)
         let pillH: CGFloat = 78
         let pillRect = CGRect(x: center.x - pillW * 0.5, y: max(22, center.y - radius * 0.78), width: pillW, height: pillH)
