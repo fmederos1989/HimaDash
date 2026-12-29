@@ -119,20 +119,26 @@ final class FuelLogEntry {
         self.date = date
         self.odometerKm = odometerKm
         self.liters = liters
+        let resolvedTotal: Double
         if priceTotal > 0 {
-            self.priceTotal = priceTotal
+            resolvedTotal = priceTotal
         } else if pricePerLiter > 0 && liters > 0 {
-            self.priceTotal = liters * pricePerLiter
+            resolvedTotal = liters * pricePerLiter
         } else {
-            self.priceTotal = 0
+            resolvedTotal = 0
         }
+
+        let resolvedUnitPrice: Double
         if pricePerLiter > 0 {
-            self.pricePerLiter = pricePerLiter
-        } else if self.priceTotal > 0 && liters > 0 {
-            self.pricePerLiter = self.priceTotal / liters
+            resolvedUnitPrice = pricePerLiter
+        } else if resolvedTotal > 0 && liters > 0 {
+            resolvedUnitPrice = resolvedTotal / liters
         } else {
-            self.pricePerLiter = 0
+            resolvedUnitPrice = 0
         }
+
+        self.priceTotal = resolvedTotal
+        self.pricePerLiter = resolvedUnitPrice
         self.stationName = stationName
         self.isFullTank = isFullTank
     }
