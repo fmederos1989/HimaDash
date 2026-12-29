@@ -306,6 +306,7 @@ struct NavigationTabView: View {
             HStack(spacing: 10) {
                 Button {
                     if let chosen = appState.navigationEngine.selectedOption {
+                        appState.roadSpeedService.prefetch(around: chosen.coordinates)
                         appState.navigationEngine.startNavigation(option: chosen)
                         appState.locationEngine.setBackgroundTrackingEnabled(true)
                         appState.locationEngine.startSimulation(along: chosen.coordinates, speedKmh: 72)
@@ -339,27 +340,51 @@ struct NavigationTabView: View {
     private var bottomRidingHUD: some View {
         VStack(spacing: 10) {
             HStack(alignment: .bottom) {
-                // Digital Speedometer + Limit Pill
-                VStack(spacing: 4) {
-                    Text("\(Int(appState.locationEngine.speedKmh.rounded()))")
-                        .font(.system(size: 38, weight: .black, design: .rounded))
-                        .foregroundStyle(.white)
-                    Text("KM/H")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(HimaTheme.amber)
-                    if appState.recorder.isRecording {
-                        HStack(spacing: 4) {
-                            Circle().fill(HimaTheme.alertRed).frame(width: 7, height: 7)
-                            Text(GeoMath.formatDistanceCompact(appState.recorder.distanceMeters))
-                                .font(.caption2.bold())
-                                .foregroundStyle(.white)
+                // Digital Speedometer + Live Street Speed Limit Sign
+                HStack(alignment: .bottom, spacing: 8) {
+                    VStack(spacing: 4) {
+                        Text("\(Int(appState.locationEngine.speedKmh.rounded()))")
+                            .font(.system(size: 38, weight: .black, design: .rounded))
+                            .foregroundStyle(appState.isOverspeedingNow ? HimaTheme.alertRed : .white)
+                        Text("KM/H")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(HimaTheme.amber)
+                        if appState.recorder.isRecording {
+                            HStack(spacing: 4) {
+                                Circle().fill(HimaTheme.alertRed).frame(width: 7, height: 7)
+                                Text(GeoMath.formatDistanceCompact(appState.recorder.distanceMeters))
+                                    .font(.caption2.bold())
+                                    .foregroundStyle(.white)
+                            }
+                            .padding(.top, 2)
                         }
-                        .padding(.top, 2)
+                    }
+                    .frame(width: 88, height: appState.recorder.isRecording ? 104 : 84)
+                    .himaCard(cornerRadius: 20, strokeColor: (appState.isOverspeedingNow ? HimaTheme.alertRed : HimaTheme.amber).opacity(0.75))
+                    .shadow(color: .black.opacity(0.55), radius: 10, y: 4)
+
+                    if let limit = appState.effectiveSpeedLimitKmh {
+                        VStack(spacing: 2) {
+                            ZStack {
+                                Circle()
+                                    .fill(.white)
+                                    .frame(width: 50, height: 50)
+                                Circle()
+                                    .stroke(HimaTheme.alertRed, lineWidth: 5)
+                                    .frame(width: 46, height: 46)
+                                Text("\(limit)")
+                                    .font(.system(size: 19, weight: .black, design: .rounded))
+                                    .foregroundStyle(.black)
+                            }
+                            .shadow(color: (appState.isOverspeedingNow ? HimaTheme.alertRed : .black).opacity(0.7), radius: appState.isOverspeedingNow ? 10 : 4)
+                            if appState.roadSpeedService.isEstimatedFallback && appState.radarEngine.activeAlert?.speedLimitKmh == nil {
+                                Text("EST.")
+                                    .font(.system(size: 8, weight: .black))
+                                    .foregroundStyle(HimaTheme.textSecondary)
+                            }
+                        }
                     }
                 }
-                .frame(width: 88, height: appState.recorder.isRecording ? 104 : 84)
-                .himaCard(cornerRadius: 20, strokeColor: HimaTheme.amber.opacity(0.65))
-                .shadow(color: .black.opacity(0.55), radius: 10, y: 4)
 
                 Spacer()
 

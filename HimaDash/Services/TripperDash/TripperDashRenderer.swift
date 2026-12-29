@@ -54,9 +54,9 @@ final class TripperDashRenderer {
                 drawTelemetryRadarMode(ctx: ctx, rect: rect, center: center, radius: radius, state: state)
             }
 
-            // Continuous Upper-Semicircle Speed Rim Arc (Green = OK, Pulsing Red = Overspeed)
+            // Continuous Upper-Semicircle Speed Rim Arc (Green = OK, Pulsing Red = Overspeed from street OR radar!)
             if w > h {
-                let isOver = state.activeRadarAlert?.isOverspeeding == true
+                let isOver = state.isOverspeeding || state.activeRadarAlert?.isOverspeeding == true
                 let rimColor: UIColor = isOver ? (pulsePhase ? HimaTheme.uiAlertRed : UIColor(hex: "#FF6B6B")) : HimaTheme.uiSafeGreen
                 let rimWidth: CGFloat = isOver ? 13 : 8
                 ctx.setStrokeColor(rimColor.cgColor)
@@ -151,6 +151,11 @@ final class TripperDashRenderer {
                 let pillRect = CGRect(x: 24, y: 160, width: 114, height: 30)
                 drawRoundedPanel(ctx: ctx, rect: pillRect, fill: HimaTheme.uiBgCard.withAlphaComponent(0.80), stroke: HimaTheme.uiAmber.withAlphaComponent(0.55), radius: 12)
                 drawText("\(GeoMath.cardinalDirection(for: state.courseDegrees)) \(Int(state.courseDegrees))°", in: pillRect.insetBy(dx: 8, dy: 6), font: .systemFont(ofSize: 13, weight: .bold), color: HimaTheme.uiAmber, align: .center)
+            }
+
+            // Compact right-docked street maxspeed sign when no radar alert is active
+            if state.activeRadarAlert == nil, let limit = state.speedLimitKmh {
+                drawSpeedLimitSign(ctx: ctx, center: CGPoint(x: rect.maxX - 46, y: 175), radius: 20, limit: limit)
             }
 
             let stripW = min(rect.width * 0.62, 310)

@@ -215,6 +215,7 @@ struct NavigationDisplayState: Sendable {
     var remainingTimeSeconds: TimeInterval = 0
     var currentStreetName: String = ""
     var speedLimitKmh: Int? = nil
+    var isOverspeeding: Bool = false
     var speedKmh: Double = 0
     var courseDegrees: Double = 0
     var altitudeMeters: Double = 0

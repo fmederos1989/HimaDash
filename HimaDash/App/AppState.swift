@@ -12,6 +12,7 @@ final class AppState: ObservableObject {
     let navigationEngine = NavigationEngine()
     let tripperManager = TripperDashManager()
     let overpassService = OverpassRadarService()
+    let roadSpeedService = RoadSpeedLimitService()
 
     @Published var selectedTab: Int = 0
     @Published var showQuickReportSheet: Bool = false
@@ -36,6 +37,7 @@ final class AppState: ObservableObject {
         locationEngine.onLocationUpdate = { [weak self] location in
             guard let self else { return }
             self.recorder.ingestLocation(location)
+            self.roadSpeedService.update(location: location)
             self.radarEngine.update(
                 location: location,
                 speedKmh: self.locationEngine.speedKmh,
@@ -59,8 +61,9 @@ final class AppState: ObservableObject {
                 distanceToNextTurnMeters: self.navigationEngine.distanceToNextTurnMeters,
                 remainingDistanceMeters: self.navigationEngine.remainingDistanceMeters,
                 remainingTimeSeconds: self.navigationEngine.remainingTimeSeconds,
-                currentStreetName: self.navigationEngine.currentInstruction,
-                speedLimitKmh: self.radarEngine.activeAlert?.speedLimitKmh,
+                currentStreetName: self.roadSpeedService.currentRoadName ?? self.navigationEngine.currentInstruction,
+                speedLimitKmh: self.effectiveSpeedLimitKmh,
+                isOverspeeding: self.isOverspeedingNow,
                 speedKmh: self.locationEngine.speedKmh,
                 courseDegrees: self.locationEngine.courseDegrees,
                 altitudeMeters: self.locationEngine.altitudeMeters,
@@ -201,6 +204,18 @@ final class AppState: ObservableObject {
                 self.toastMessage = nil
             }
         }
+    }
+
+    var effectiveSpeedLimitKmh: Int? {
+        RoadSpeedLimitMatcher.effectiveLimit(
+            roadLimit: roadSpeedService.currentRoadLimitKmh,
+            radarLimit: radarEngine.activeAlert?.speedLimitKmh
+        )
+    }
+
+    var isOverspeedingNow: Bool {
+        guard let limit = effectiveSpeedLimitKmh else { return false }
+        return locationEngine.speedKmh > (Double(limit) + radarEngine.config.overspeedToleranceKmh)
     }
 
     func allCamerasSnapshot() -> [SpeedCamera] {

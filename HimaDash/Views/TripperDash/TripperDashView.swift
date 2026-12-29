@@ -221,7 +221,7 @@ struct TripperDashView: View {
     }
 
     private var isOverspeeding: Bool {
-        appState.radarEngine.activeAlert?.isOverspeeding == true
+        appState.isOverspeedingNow
     }
 
     private var simulatedGearAndRPM: (gear: String, rpmFraction: Double) {

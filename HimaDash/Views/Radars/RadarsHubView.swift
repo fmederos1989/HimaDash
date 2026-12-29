@@ -132,6 +132,22 @@ struct RadarsHubView: View {
                             .tint(HimaTheme.amber)
                         }
 
+                        Toggle("Respaldo urbano Uruguay (45 km/h)", isOn: Binding(
+                            get: { appState.roadSpeedService.useUruguayUrbanFallback },
+                            set: { appState.roadSpeedService.useUruguayUrbanFallback = $0 }
+                        ))
+                        .tint(HimaTheme.amber)
+
+                        HStack {
+                            Text("Calles OSM con máxima en caché")
+                                .font(.caption)
+                                .foregroundStyle(HimaTheme.textSecondary)
+                            Spacer()
+                            Text("\(appState.roadSpeedService.cachedSegmentsCount)")
+                                .font(.caption.bold())
+                                .foregroundStyle(HimaTheme.routeCyan)
+                        }
+
                         Button {
                             appState.voiceService.testAlert()
                         } label: {

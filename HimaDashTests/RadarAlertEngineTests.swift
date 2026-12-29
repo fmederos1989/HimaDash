@@ -70,4 +70,35 @@ final class RadarAlertEngineTests: XCTestCase {
         let count = RadarProximityEvaluator.countRadarsAlongPolyline(coords: line, cameras: [onRoute, farAway, fuel])
         XCTAssertEqual(count, 1)
     }
+
+    func testRoadSpeedLimitParserAndEffectiveLimit() {
+        XCTAssertEqual(RoadSpeedLimitMatcher.parseMaxSpeed("75"), 75)
+        XCTAssertEqual(RoadSpeedLimitMatcher.parseMaxSpeed("60 km/h"), 60)
+        XCTAssertEqual(RoadSpeedLimitMatcher.parseMaxSpeed("UY:urban"), 45)
+        XCTAssertEqual(RoadSpeedLimitMatcher.parseMaxSpeed("UY:rural"), 90)
+        XCTAssertEqual(RoadSpeedLimitMatcher.parseMaxSpeed("50 mph"), 80)
+
+        XCTAssertEqual(RoadSpeedLimitMatcher.effectiveLimit(roadLimit: 75, radarLimit: 60), 60)
+        XCTAssertEqual(RoadSpeedLimitMatcher.effectiveLimit(roadLimit: 45, radarLimit: 60), 45)
+        XCTAssertEqual(RoadSpeedLimitMatcher.effectiveLimit(roadLimit: 75, radarLimit: nil), 75)
+        XCTAssertNil(RoadSpeedLimitMatcher.effectiveLimit(roadLimit: nil, radarLimit: nil))
+    }
+
+    func testRoadSpeedLimitMatchClosest() {
+        let seg = RoadSpeedSegment(
+            id: "av-italia",
+            name: "Av. Italia",
+            speedLimitKmh: 75,
+            coords: [
+                CoordinatePoint(lat: -34.8837, lon: -56.0856),
+                CoordinatePoint(lat: -34.8891, lon: -56.1074)
+            ],
+            isFromOSM: false
+        )
+        let onRoad = CLLocationCoordinate2D(latitude: -34.8864, longitude: -56.0965)
+        let farOff = CLLocationCoordinate2D(latitude: -34.9100, longitude: -56.1800)
+
+        XCTAssertEqual(RoadSpeedLimitMatcher.matchClosest(at: onRoad, segments: [seg])?.speedLimitKmh, 75)
+        XCTAssertNil(RoadSpeedLimitMatcher.matchClosest(at: farOff, segments: [seg]))
+    }
 }
