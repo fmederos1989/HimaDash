@@ -124,7 +124,7 @@ final class TripperDashRenderer {
         // Maneuver Banner: minimalist left-docked badge in 526x300 split-screen (keeps central road ahead wide open!)
         if isSplitViewport {
             if state.isNavigating {
-                let badgeRect = CGRect(x: 24, y: 112, width: 152, height: 54)
+                let badgeRect = CGRect(x: 24, y: 148, width: 152, height: 54)
                 drawRoundedPanel(ctx: ctx, rect: badgeRect, fill: HimaTheme.uiBgCard.withAlphaComponent(0.82), stroke: HimaTheme.uiRouteCyan.withAlphaComponent(0.70), radius: 14)
 
                 if let icon = UIImage(systemName: state.maneuver.systemImage)?.withTintColor(HimaTheme.uiAmber, renderingMode: .alwaysOriginal) {
@@ -135,7 +135,7 @@ final class TripperDashRenderer {
                 let subText = state.currentInstruction.isEmpty ? "Continuá" : state.currentInstruction
                 drawText(subText, in: CGRect(x: badgeRect.minX + 41, y: badgeRect.minY + 30, width: badgeRect.width - 49, height: 16), font: .systemFont(ofSize: 10.5, weight: .semibold), color: HimaTheme.uiRouteCyan, align: .left)
             } else {
-                let pillRect = CGRect(x: 24, y: 136, width: 114, height: 30)
+                let pillRect = CGRect(x: 24, y: 160, width: 114, height: 30)
                 drawRoundedPanel(ctx: ctx, rect: pillRect, fill: HimaTheme.uiBgCard.withAlphaComponent(0.80), stroke: HimaTheme.uiAmber.withAlphaComponent(0.55), radius: 12)
                 drawText("\(GeoMath.cardinalDirection(for: state.courseDegrees)) \(Int(state.courseDegrees))°", in: pillRect.insetBy(dx: 8, dy: 6), font: .systemFont(ofSize: 13, weight: .bold), color: HimaTheme.uiAmber, align: .center)
             }
@@ -321,18 +321,19 @@ final class TripperDashRenderer {
             ctx.stroke(rect.insetBy(dx: 6, dy: 6))
         }
 
-        // Minimalist left-docked radar badge in 526x300 split-screen (keeps road ahead unobstructed!)
+        // Minimalist right-docked radar badge in 526x300 split-screen (symmetrical with left turn badge!)
         if rect.width > rect.height {
-            let badgeRect = CGRect(x: 24, y: 176, width: 152, height: 54)
+            let badgeW: CGFloat = 152
+            let badgeRect = CGRect(x: rect.maxX - badgeW - 24, y: 148, width: badgeW, height: 54)
             drawRoundedPanel(ctx: ctx, rect: badgeRect, fill: ringColor.withAlphaComponent(0.94), stroke: .white.withAlphaComponent(0.9), radius: 16)
             if let limit = alert.speedLimitKmh {
-                drawSpeedLimitSign(ctx: ctx, center: CGPoint(x: badgeRect.minX + 26, y: badgeRect.midY), radius: 18, limit: limit)
+                drawSpeedLimitSign(ctx: ctx, center: CGPoint(x: badgeRect.maxX - 26, y: badgeRect.midY), radius: 18, limit: limit)
             } else if let icon = UIImage(systemName: alert.kind.systemImage)?.withTintColor(.white, renderingMode: .alwaysOriginal) {
-                icon.draw(in: CGRect(x: badgeRect.minX + 12, y: badgeRect.midY - 14, width: 28, height: 28))
+                icon.draw(in: CGRect(x: badgeRect.maxX - 40, y: badgeRect.midY - 14, width: 28, height: 28))
             }
             let shortTitle = alert.isOverspeeding ? "¡BAJÁ!" : alert.kind.shortLabel
-            drawText(shortTitle, in: CGRect(x: badgeRect.minX + 52, y: badgeRect.minY + 9, width: badgeRect.width - 58, height: 15), font: .systemFont(ofSize: 11, weight: .black), color: .white, align: .left)
-            drawText(GeoMath.formatDistanceCompact(alert.distanceMeters), in: CGRect(x: badgeRect.minX + 52, y: badgeRect.minY + 24, width: badgeRect.width - 58, height: 22), font: .monospacedDigitSystemFont(ofSize: 18, weight: .black), color: .white, align: .left)
+            drawText(shortTitle, in: CGRect(x: badgeRect.minX + 8, y: badgeRect.minY + 9, width: badgeRect.width - 60, height: 15), font: .systemFont(ofSize: 11, weight: .black), color: .white, align: .right)
+            drawText(GeoMath.formatDistanceCompact(alert.distanceMeters), in: CGRect(x: badgeRect.minX + 8, y: badgeRect.minY + 24, width: badgeRect.width - 60, height: 22), font: .monospacedDigitSystemFont(ofSize: 18, weight: .black), color: .white, align: .right)
             return
         }
 
