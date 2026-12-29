@@ -26,8 +26,8 @@ struct TripperDashConfig: Codable, Equatable {
     var dashIP: String = "192.168.1.1"
     var controlPort: UInt16 = 2002
     var videoPort: UInt16 = 5000
-    var targetFPS: Int = 6
-    var bitrateKbps: Int = 850
+    var targetFPS: Int = 12
+    var bitrateKbps: Int = 420
     var resolutionPreset: DashResolutionPreset = .k1g526x300
     var skipRSAHandshake: Bool = true
     var rsaPublicKeyPEM: String = ""

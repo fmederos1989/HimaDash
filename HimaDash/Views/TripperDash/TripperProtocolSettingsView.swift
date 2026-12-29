@@ -47,6 +47,13 @@ struct TripperProtocolSettingsView: View {
                             Text(preset.displayName).tag(preset)
                         }
                     }
+
+                    HStack(spacing: 8) {
+                        presetChip(title: "RE 4 FPS", fps: 4, bitrate: 250)
+                        presetChip(title: "Óptimo 12", fps: 12, bitrate: 420)
+                        presetChip(title: "Máx 15", fps: 15, bitrate: 520)
+                    }
+
                     VStack(alignment: .leading) {
                         Text("Cuadros por segundo: \(Int(targetFPS)) FPS")
                         Slider(value: $targetFPS, in: 3...15, step: 1)
@@ -54,9 +61,12 @@ struct TripperProtocolSettingsView: View {
                     }
                     VStack(alignment: .leading) {
                         Text("Bitrate: \(Int(bitrateKbps)) kbps")
-                        Slider(value: $bitrateKbps, in: 300...2500, step: 50)
+                        Slider(value: $bitrateKbps, in: 200...1500, step: 25)
                             .tint(HimaTheme.routeCyan)
                     }
+                    Text("La app oficial de Royal Enfield envía 4 FPS. El decodificador Visteon K1G de la Himalayan 450 suele rendir mejor entre 12 FPS (420 kbps) y 15 FPS (520 kbps); subir más puede saturar el chip del tablero.")
+                        .font(.caption2)
+                        .foregroundStyle(HimaTheme.textSecondary)
                 }
 
                 Section("Handshake K1G / RSA") {
@@ -162,5 +172,21 @@ struct TripperProtocolSettingsView: View {
                 keepAwake = cfg.keepScreenAwake
             }
         }
+    }
+
+    private func presetChip(title: String, fps: Int, bitrate: Int) -> some View {
+        let active = Int(targetFPS) == fps && Int(bitrateKbps) == bitrate
+        return Button {
+            targetFPS = Double(fps)
+            bitrateKbps = Double(bitrate)
+        } label: {
+            Text(title)
+                .font(.caption.bold())
+                .foregroundStyle(active ? .black : HimaTheme.textPrimary)
+                .frame(maxWidth: .infinity, minHeight: 34)
+                .background(active ? HimaTheme.amber : HimaTheme.bgElevated)
+                .clipShape(Capsule())
+        }
+        .buttonStyle(.plain)
     }
 }

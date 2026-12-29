@@ -26,6 +26,8 @@ struct NavigationTabView: View {
                 cameras: cameras,
                 liveTrail: appState.recorder.livePoints,
                 mapZoomSpanLevel: appState.tripperManager.mapZoomSpanLevel,
+                captureFPS: appState.tripperManager.config.targetFPS,
+                captureSize: appState.tripperManager.config.resolutionPreset.pixelSize,
                 recenterToken: recenterToken,
                 onSnapshotCaptured: { img in
                     appState.lastMapSnapshot = img

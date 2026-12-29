@@ -50,6 +50,8 @@ struct NavigationMapRepresentable: UIViewRepresentable {
     let cameras: [SpeedCamera]
     let liveTrail: [TrackPoint]
     let mapZoomSpanLevel: Int
+    let captureFPS: Int
+    let captureSize: CGSize
     let recenterToken: Int
     let onSnapshotCaptured: (UIImage?) -> Void
 
@@ -151,6 +153,9 @@ struct NavigationMapRepresentable: UIViewRepresentable {
             }
         }
 
+        // Restart snapshot timer only when captureFPS changes
+        context.coordinator.ensureSnapshotFPS(captureFPS, for: map)
+
         // Camera follow behavior
         if context.coordinator.lastRecenterToken != recenterToken {
             context.coordinator.lastRecenterToken = recenterToken
@@ -204,26 +209,43 @@ struct NavigationMapRepresentable: UIViewRepresentable {
         var lastFittedOptionID: UUID?
         var didInitialCenter = false
         private var snapshotTimer: Timer?
+        private var currentCaptureFPS: Int = 0
 
         init(_ parent: NavigationMapRepresentable) {
             self.parent = parent
         }
 
-        func startSnapshotLoop(for map: MKMapView) {
+        func ensureSnapshotFPS(_ fps: Int, for map: MKMapView) {
+            let clamped = max(1, min(15, fps))
+            if currentCaptureFPS != clamped {
+                startSnapshotLoop(for: map, fps: clamped)
+            }
+        }
+
+        func startSnapshotLoop(for map: MKMapView, fps: Int = 12) {
             snapshotTimer?.invalidate()
-            snapshotTimer = Timer.scheduledTimer(withTimeInterval: 0.55, repeats: true) { [weak self, weak map] _ in
+            let clamped = max(1, min(15, fps))
+            currentCaptureFPS = clamped
+            let interval = 1.0 / Double(clamped)
+            snapshotTimer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak self, weak map] _ in
                 guard let self, let map, map.bounds.width > 40, map.bounds.height > 40 else { return }
-                let size = CGSize(width: 480, height: 480)
-                let side = min(map.bounds.width, map.bounds.height)
+                let size = self.parent.captureSize
+                let aspect = size.width / max(1, size.height)
+                var cropW = map.bounds.width
+                var cropH = cropW / aspect
+                if cropH > map.bounds.height {
+                    cropH = map.bounds.height
+                    cropW = cropH * aspect
+                }
                 let cropOrigin = CGPoint(
-                    x: (map.bounds.width - side) * 0.5,
-                    y: (map.bounds.height - side) * 0.5
+                    x: (map.bounds.width - cropW) * 0.5,
+                    y: (map.bounds.height - cropH) * 0.5
                 )
                 let format = UIGraphicsImageRendererFormat.default()
                 format.scale = 1.0
                 format.opaque = true
                 let img = UIGraphicsImageRenderer(size: size, format: format).image { _ in
-                    let scale = size.width / max(1, side)
+                    let scale = size.width / max(1, cropW)
                     let drawRect = CGRect(
                         x: -cropOrigin.x * scale,
                         y: -cropOrigin.y * scale,

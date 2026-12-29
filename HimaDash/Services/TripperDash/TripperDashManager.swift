@@ -39,6 +39,7 @@ final class TripperDashManager: ObservableObject {
     private var keepAliveTimer: Timer?
     private var controlSequence: UInt16 = 0
     private var lastAlertSentID: UUID?
+    private var isTickingFrame: Bool = false
 
     // Throughput counters
     private var framesInWindow = 0
@@ -230,8 +231,12 @@ final class TripperDashManager: ObservableObject {
     }
 
     private func tickFrame() {
+        guard !isTickingFrame else { return }
         let shouldEncode = (connectionState == .projecting && encoder != nil)
         guard shouldEncode || isSimulatorPreviewActive else { return }
+
+        isTickingFrame = true
+        defer { isTickingFrame = false }
 
         var state = stateProvider?() ?? NavigationDisplayState()
         state.displayMode = displayMode

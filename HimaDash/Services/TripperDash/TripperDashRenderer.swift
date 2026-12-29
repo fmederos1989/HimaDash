@@ -6,14 +6,17 @@ import CoreGraphics
 /// - In-app Himalayan 450 TFT simulator (`UIImage`)
 /// - VideoToolbox H.264 hardware encoder (`CVPixelBuffer`)
 final class TripperDashRenderer {
-    private var pulsePhase: Bool = false
+    private var pool: CVPixelBufferPool?
+    private var poolWidth: Int = 0
+    private var poolHeight: Int = 0
 
     func renderFrame(
         size: CGSize,
         state: NavigationDisplayState,
         mapSnapshot: UIImage?
     ) -> (image: UIImage, pixelBuffer: CVPixelBuffer?) {
-        pulsePhase.toggle()
+        // Wall-clock pulse (~1.25 Hz) so alert blink speed stays calm at 4, 12, or 15 FPS
+        let pulsePhase = (Int(Date().timeIntervalSince1970 * 2.5) % 2) == 0
 
         let w = max(200, Int(size.width))
         let h = max(200, Int(size.height))
@@ -389,22 +392,43 @@ final class TripperDashRenderer {
         (text as NSString).draw(in: rect, withAttributes: attrs)
     }
 
-    private func makePixelBuffer(from image: UIImage, width: Int, height: Int) -> CVPixelBuffer? {
-        guard let cgImage = image.cgImage else { return nil }
-        let attrs: [String: Any] = [
+    private func ensurePool(width: Int, height: Int) -> CVPixelBufferPool? {
+        if let existing = pool, poolWidth == width, poolHeight == height {
+            return existing
+        }
+        let poolAttrs: [String: Any] = [
+            kCVPixelBufferPoolMinimumBufferCountKey as String: 3
+        ]
+        let bufferAttrs: [String: Any] = [
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+            kCVPixelBufferWidthKey as String: width,
+            kCVPixelBufferHeightKey as String: height,
             kCVPixelBufferCGImageCompatibilityKey as String: true,
             kCVPixelBufferCGBitmapContextCompatibilityKey as String: true
         ]
+        var created: CVPixelBufferPool?
+        let status = CVPixelBufferPoolCreate(kCFAllocatorDefault, poolAttrs as CFDictionary, bufferAttrs as CFDictionary, &created)
+        guard status == kCVReturnSuccess, let created else { return nil }
+        pool = created
+        poolWidth = width
+        poolHeight = height
+        return created
+    }
+
+    private func makePixelBuffer(from image: UIImage, width: Int, height: Int) -> CVPixelBuffer? {
+        guard let cgImage = image.cgImage else { return nil }
         var buffer: CVPixelBuffer?
-        let status = CVPixelBufferCreate(
-            kCFAllocatorDefault,
-            width,
-            height,
-            kCVPixelFormatType_32BGRA,
-            attrs as CFDictionary,
-            &buffer
-        )
-        guard status == kCVReturnSuccess, let pixelBuffer = buffer else { return nil }
+        if let activePool = ensurePool(width: width, height: height) {
+            CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, activePool, &buffer)
+        }
+        if buffer == nil {
+            let attrs: [String: Any] = [
+                kCVPixelBufferCGImageCompatibilityKey as String: true,
+                kCVPixelBufferCGBitmapContextCompatibilityKey as String: true
+            ]
+            CVPixelBufferCreate(kCFAllocatorDefault, width, height, kCVPixelFormatType_32BGRA, attrs as CFDictionary, &buffer)
+        }
+        guard let pixelBuffer = buffer else { return nil }
 
         CVPixelBufferLockBaseAddress(pixelBuffer, [])
         defer { CVPixelBufferUnlockBaseAddress(pixelBuffer, []) }
