@@ -81,18 +81,19 @@ struct NavigationMapRepresentable: UIViewRepresentable {
         context.coordinator.parent = self
         map.showsUserLocation = !isSimulating
 
-        // Update simulated rider pin
+        // Update simulated rider pin (always aligned to travel heading relative to map camera)
         if isSimulating, let loc = userLocation {
             if let existing = context.coordinator.simPin {
                 existing.coordinate = loc.coordinate
                 existing.headingDegrees = courseDegrees
-                if let view = map.view(for: existing) {
-                    view.transform = CGAffineTransform(rotationAngle: CGFloat(GeoMath.degreesToRadians(courseDegrees - map.camera.heading)))
-                }
             } else {
                 let pin = SimRiderAnnotation(coordinate: loc.coordinate, headingDegrees: courseDegrees)
                 context.coordinator.simPin = pin
                 map.addAnnotation(pin)
+            }
+            if let pin = context.coordinator.simPin, let view = map.view(for: pin) {
+                let angleDeg = courseDegrees - map.camera.heading
+                view.transform = CGAffineTransform(rotationAngle: CGFloat(GeoMath.degreesToRadians(angleDeg)))
             }
         } else if let existing = context.coordinator.simPin {
             map.removeAnnotation(existing)
@@ -265,15 +266,31 @@ struct NavigationMapRepresentable: UIViewRepresentable {
         func mapView(_ mapView: MKMapView, viewFor annotation: MKAnnotation) -> MKAnnotationView? {
             if annotation is MKUserLocation { return nil }
 
-            if let _ = annotation as? SimRiderAnnotation {
+            if let sim = annotation as? SimRiderAnnotation {
                 let id = "SimRider"
                 let view = mapView.dequeueReusableAnnotationView(withIdentifier: id) ?? MKAnnotationView(annotation: annotation, reuseIdentifier: id)
-                let img = UIImage(systemName: "location.north.circle.fill")?
-                    .withConfiguration(UIImage.SymbolConfiguration(pointSize: 30, weight: .bold))
-                    .withTintColor(HimaTheme.uiAmber, renderingMode: .alwaysOriginal)
+                let size = CGSize(width: 34, height: 34)
+                let img = UIGraphicsImageRenderer(size: size).image { rctx in
+                    let ctx = rctx.cgContext
+                    ctx.setFillColor(UIColor.black.withAlphaComponent(0.75).cgColor)
+                    ctx.fillEllipse(in: CGRect(x: 2, y: 2, width: 30, height: 30))
+                    ctx.setStrokeColor(HimaTheme.uiAmber.cgColor)
+                    ctx.setLineWidth(2.2)
+                    ctx.strokeEllipse(in: CGRect(x: 2, y: 2, width: 30, height: 30))
+                    // Golden chevron pointing strictly UP (0° north)
+                    ctx.setFillColor(HimaTheme.uiAmber.cgColor)
+                    ctx.move(to: CGPoint(x: 17, y: 7))
+                    ctx.addLine(to: CGPoint(x: 25, y: 26))
+                    ctx.addLine(to: CGPoint(x: 17, y: 21))
+                    ctx.addLine(to: CGPoint(x: 9, y: 26))
+                    ctx.closePath()
+                    ctx.fillPath()
+                }
                 view.image = img
                 view.canShowCallout = false
                 view.displayPriority = .required
+                let angleDeg = sim.headingDegrees - mapView.camera.heading
+                view.transform = CGAffineTransform(rotationAngle: CGFloat(GeoMath.degreesToRadians(angleDeg)))
                 return view
             }
 
