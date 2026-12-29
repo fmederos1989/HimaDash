@@ -101,6 +101,29 @@ struct RadarsHubView: View {
                         ))
                         .tint(HimaTheme.amber)
 
+                        Picker("Estilo de voz", selection: Binding(
+                            get: { appState.voiceService.voiceStyle },
+                            set: { appState.voiceService.voiceStyle = $0 }
+                        )) {
+                            ForEach(VoiceStyle.allCases) { style in
+                                Text(style.displayName).tag(style)
+                            }
+                        }
+
+                        Picker("Voz femenina", selection: Binding(
+                            get: { appState.voiceService.selectedVoiceIdentifier },
+                            set: { appState.voiceService.selectedVoiceIdentifier = $0 }
+                        )) {
+                            Text("Automática (Mejor HD)").tag("")
+                            ForEach(appState.voiceService.availableFemaleSpanishVoices(), id: \.identifier) { voice in
+                                Text(appState.voiceService.voiceDisplayName(voice)).tag(voice.identifier)
+                            }
+                        }
+
+                        Text("Tip: para una voz más natural y cálida, descargá Paulina (Mejorada) o Sofía (Premium) en Ajustes → Accesibilidad → Contenido leído → Voces → Español.")
+                            .font(.caption2)
+                            .foregroundStyle(HimaTheme.textSecondary)
+
                         Toggle("Sonido de radar (chime)", isOn: Binding(
                             get: { appState.voiceService.isChimeEnabled },
                             set: { appState.voiceService.isChimeEnabled = $0 }
