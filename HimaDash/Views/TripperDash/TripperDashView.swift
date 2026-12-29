@@ -15,7 +15,7 @@ struct TripperDashView: View {
                     VStack(spacing: 18) {
                         connectionStatusCard
 
-                        // Realistic Himalayan 450 4" Circular TFT Bezel Simulator
+                        // Realistic Himalayan 450 4" Split-Screen Circular TFT Simulator
                         VStack(spacing: 12) {
                             ZStack {
                                 // Outer metallic bezel
@@ -28,7 +28,7 @@ struct TripperDashView: View {
                                             endRadius: 158
                                         )
                                     )
-                                    .frame(width: 310, height: 310)
+                                    .frame(width: 314, height: 314)
                                     .shadow(color: .black.opacity(0.75), radius: 18, y: 10)
 
                                 // Outer speed/accent halo
@@ -37,26 +37,63 @@ struct TripperDashView: View {
                                         mgr.connectionState.badgeColor.opacity(0.55),
                                         lineWidth: 3
                                     )
-                                    .frame(width: 294, height: 294)
+                                    .frame(width: 298, height: 298)
 
-                                // Live Rendered TFT Screen
-                                if let frame = appState.tripperManager.latestPreviewFrame {
-                                    Image(uiImage: frame)
-                                        .resizable()
-                                        .aspectRatio(contentMode: .fill)
-                                        .frame(width: 280, height: 280)
-                                        .clipShape(Circle())
-                                } else {
-                                    VStack(spacing: 8) {
-                                        ProgressView().tint(HimaTheme.amber)
-                                        Text("Inicializando TFT…")
-                                            .font(.caption)
-                                            .foregroundStyle(HimaTheme.textSecondary)
+                                // Split-Screen TFT Face: Upper Map Viewport (526×300) + Golden Line + Native Bike Cluster
+                                VStack(spacing: 0) {
+                                    // Upper ~58%: Projected Navigation Viewport
+                                    ZStack {
+                                        if let frame = appState.tripperManager.latestPreviewFrame {
+                                            Image(uiImage: frame)
+                                                .resizable()
+                                                .aspectRatio(contentMode: .fill)
+                                                .frame(width: 284, height: 166)
+                                                .clipped()
+                                        } else {
+                                            VStack(spacing: 6) {
+                                                ProgressView().tint(HimaTheme.amber)
+                                                Text("Iniciando proyección 526×300…")
+                                                    .font(.caption2)
+                                                    .foregroundStyle(HimaTheme.textSecondary)
+                                            }
+                                            .frame(width: 284, height: 166)
+                                            .background(Color.black)
+                                        }
                                     }
-                                    .frame(width: 280, height: 280)
-                                    .background(Color.black)
-                                    .clipShape(Circle())
+                                    .frame(width: 284, height: 166)
+
+                                    // Authentic Himalayan 450 Golden Line Divider
+                                    HStack {
+                                        Text(String(format: "TRIP %.1f km", appState.recorder.distanceMeters / 1000.0))
+                                        Spacer()
+                                        Text(appState.tripperManager.connectionState == .projecting ? "TFT EN VIVO" : "K1G SIM")
+                                            .foregroundStyle(HimaTheme.safeGreen)
+                                    }
+                                    .font(.system(size: 8.5, weight: .bold, design: .monospaced))
+                                    .foregroundStyle(HimaTheme.amberSoft)
+                                    .padding(.horizontal, 20)
+                                    .frame(width: 284, height: 18)
+                                    .background(Color(hex: "#261B07"))
+                                    .overlay(
+                                        Rectangle()
+                                            .fill(HimaTheme.amber)
+                                            .frame(height: 1.5),
+                                        alignment: .top
+                                    )
+
+                                    // Lower ~42%: Native Himalayan 450 Bike Telemetry (RPM, Speed, Gear, Clock, Fuel)
+                                    bikeNativeCluster
+                                        .frame(width: 284, height: 100)
+                                        .background(
+                                            LinearGradient(
+                                                colors: [Color(hex: "#12161D"), Color(hex: "#090C10")],
+                                                startPoint: .top,
+                                                endPoint: .bottom
+                                            )
+                                        )
                                 }
+                                .frame(width: 284, height: 284)
+                                .clipShape(Circle())
                             }
 
                             // Mode Switcher Pills
@@ -166,6 +203,71 @@ struct TripperDashView: View {
                 TripperProtocolSettingsView()
             }
         }
+    }
+
+    private var simulatedGearAndRPM: (gear: String, rpmFraction: Double) {
+        let s = appState.locationEngine.speedKmh
+        if s < 2 { return ("N", 0.16) }
+        if s < 24 { return ("1", 0.22 + (s / 24.0) * 0.52) }
+        if s < 44 { return ("2", 0.30 + ((s - 24.0) / 20.0) * 0.48) }
+        if s < 65 { return ("3", 0.34 + ((s - 44.0) / 21.0) * 0.46) }
+        if s < 88 { return ("4", 0.38 + ((s - 65.0) / 23.0) * 0.44) }
+        if s < 112 { return ("5", 0.42 + ((s - 88.0) / 24.0) * 0.42) }
+        return ("6", min(0.96, 0.46 + ((s - 112.0) / 30.0) * 0.45))
+    }
+
+    private var bikeNativeCluster: some View {
+        let telemetry = simulatedGearAndRPM
+        let litBars = Int((telemetry.rpmFraction * 18.0).rounded())
+        return VStack(spacing: 4) {
+            // Segmented RPM bar
+            HStack(spacing: 2) {
+                ForEach(0..<18, id: \.self) { idx in
+                    RoundedRectangle(cornerRadius: 1.5)
+                        .fill(idx < litBars ? (idx >= 15 ? HimaTheme.alertRed : (idx >= 11 ? HimaTheme.amber : Color.white)) : Color.white.opacity(0.12))
+                        .frame(height: 6)
+                }
+            }
+            .padding(.horizontal, 34)
+
+            HStack(alignment: .center, spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(Date(), style: .time)
+                        .font(.system(size: 10, weight: .bold, design: .monospaced))
+                        .foregroundStyle(.white)
+                    Text("PERF")
+                        .font(.system(size: 7, weight: .black))
+                        .foregroundStyle(HimaTheme.amber)
+                        .padding(.horizontal, 4)
+                        .padding(.vertical, 1)
+                        .overlay(RoundedRectangle(cornerRadius: 3).stroke(HimaTheme.amber.opacity(0.6), lineWidth: 1))
+                }
+                Spacer()
+                VStack(spacing: 0) {
+                    Text("\(Int(appState.locationEngine.speedKmh.rounded()))")
+                        .font(.system(size: 34, weight: .black, design: .rounded))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                    Text("km/h")
+                        .font(.system(size: 8, weight: .bold))
+                        .foregroundStyle(HimaTheme.textSecondary)
+                }
+                Spacer()
+                VStack(spacing: 2) {
+                    Text(telemetry.gear)
+                        .font(.system(size: 15, weight: .black, design: .rounded))
+                        .foregroundStyle(telemetry.gear == "N" ? HimaTheme.safeGreen : .white)
+                        .frame(width: 24, height: 22)
+                        .overlay(RoundedRectangle(cornerRadius: 5).stroke(Color.white.opacity(0.25), lineWidth: 1))
+                    Text("E ■■■■□ F")
+                        .font(.system(size: 6.5, weight: .bold))
+                        .foregroundStyle(HimaTheme.textSecondary)
+                }
+            }
+            .padding(.horizontal, 28)
+        }
+        .padding(.top, 5)
+        .padding(.bottom, 10)
     }
 
     private var connectionStatusCard: some View {

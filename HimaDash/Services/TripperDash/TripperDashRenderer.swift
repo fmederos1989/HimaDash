@@ -139,7 +139,22 @@ final class TripperDashRenderer {
             drawText("HIMADASH • \(GeoMath.cardinalDirection(for: state.courseDegrees)) \(Int(state.courseDegrees))°", in: pillRect.insetBy(dx: 8, dy: 8), font: .systemFont(ofSize: 14, weight: .bold), color: HimaTheme.uiAmber, align: .center)
         }
 
-        // Bottom HUD Capsule (Speed | ETA | Limit)
+        // Bottom HUD Capsule (slim ETA / radar bar when in 526x300 split-screen viewport, full HUD when round)
+        let isSplitViewport = rect.width > rect.height
+        if isSplitViewport {
+            let stripW = min(rect.width * 0.66, 330)
+            let stripH: CGFloat = 34
+            let stripRect = CGRect(x: center.x - stripW * 0.5, y: rect.maxY - stripH - 8, width: stripW, height: stripH)
+            drawRoundedPanel(ctx: ctx, rect: stripRect, fill: HimaTheme.uiBgCard.withAlphaComponent(0.90), stroke: HimaTheme.uiAmber.withAlphaComponent(0.45), radius: 17)
+            let etaPart = state.isNavigating ? "\(GeoMath.formatETA(remainingSeconds: state.remainingTimeSeconds))  •  \(GeoMath.formatDistanceCompact(state.remainingDistanceMeters))" : "ALT \(Int(state.altitudeMeters)) m"
+            let radarPart = state.nearestRadarDistanceMeters.map { "  •  RADAR \(GeoMath.formatDistanceCompact($0))" } ?? ""
+            drawText(etaPart + radarPart, in: stripRect.insetBy(dx: 10, dy: 7), font: .monospacedDigitSystemFont(ofSize: 13, weight: .bold), color: HimaTheme.uiRouteCyan, align: .center)
+            if let limit = state.speedLimitKmh {
+                drawSpeedLimitSign(ctx: ctx, center: CGPoint(x: rect.maxX - 38, y: rect.maxY - 38), radius: 21, limit: limit)
+            }
+            return
+        }
+
         let hudW = min(rect.width * 0.76, 320)
         let hudH: CGFloat = 76
         let hudRect = CGRect(x: center.x - hudW * 0.5, y: min(rect.maxY - hudH - 22, center.y + radius * 0.44), width: hudW, height: hudH)

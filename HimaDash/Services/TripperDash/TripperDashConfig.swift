@@ -28,7 +28,7 @@ struct TripperDashConfig: Codable, Equatable {
     var videoPort: UInt16 = 5000
     var targetFPS: Int = 6
     var bitrateKbps: Int = 850
-    var resolutionPreset: DashResolutionPreset = .round480x480
+    var resolutionPreset: DashResolutionPreset = .k1g526x300
     var skipRSAHandshake: Bool = true
     var rsaPublicKeyPEM: String = ""
     var autoConnect: Bool = false
