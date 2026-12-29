@@ -1,0 +1,391 @@
+import SwiftUI
+import SwiftData
+import UniformTypeIdentifiers
+import CoreLocation
+
+struct RadarsHubView: View {
+    @EnvironmentObject private var appState: AppState
+    @Environment(\.modelContext) private var modelContext
+    @Query(sort: \SpeedCamera.createdAt, order: .reverse) private var cameras: [SpeedCamera]
+
+    @State private var searchText = ""
+    @State private var sourceFilter: CameraSource? = nil
+    @State private var isFetchingOSM = false
+    @State private var showFileImporter = false
+    @State private var showManualAddSheet = false
+    @State private var statusBanner: String?
+
+    private var filteredCameras: [SpeedCamera] {
+        cameras.filter { cam in
+            if let filter = sourceFilter, cam.source != filter { return false }
+            if searchText.trimmingCharacters(in: .whitespaces).isEmpty { return true }
+            return cam.name.localizedCaseInsensitiveContains(searchText) ||
+                   cam.notes.localizedCaseInsensitiveContains(searchText)
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            ZStack {
+                HimaTheme.bgPrimary.ignoresSafeArea()
+
+                List {
+                    // Summary + Actions
+                    Section {
+                        HStack(spacing: 8) {
+                            summaryPill(count: cameras.count, label: "Total", color: HimaTheme.amber)
+                            summaryPill(count: cameras.filter { $0.source == .osm }.count, label: "OSM", color: HimaTheme.routeCyan)
+                            summaryPill(count: cameras.filter { $0.source == .importedGPX || $0.source == .importedCSV || $0.source == .samplePack }.count, label: "Import.", color: HimaTheme.safeGreen)
+                            summaryPill(count: cameras.filter { $0.source == .userReport }.count, label: "Propios", color: HimaTheme.warningOrange)
+                        }
+                        .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
+                        .listRowBackground(Color.clear)
+
+                        Button {
+                            fetchOSMCameras()
+                        } label: {
+                            HStack(spacing: 12) {
+                                if isFetchingOSM {
+                                    ProgressView().tint(.black)
+                                } else {
+                                    Image(systemName: "arrow.down.circle.fill")
+                                }
+                                Text(isFetchingOSM ? "Descargando de OpenStreetMap…" : "Descargar Radares OSM (esta zona)")
+                                    .fontWeight(.bold)
+                            }
+                            .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(GloveButtonStyle(background: HimaTheme.routeCyan, foreground: .black))
+                        .disabled(isFetchingOSM)
+                        .listRowBackground(Color.clear)
+
+                        HStack(spacing: 10) {
+                            Button {
+                                showFileImporter = true
+                            } label: {
+                                Label("Importar GPX/CSV", systemImage: "doc.badge.plus")
+                                    .font(.subheadline.bold())
+                                    .foregroundStyle(HimaTheme.textPrimary)
+                                    .frame(maxWidth: .infinity, minHeight: 46)
+                                    .himaCard(cornerRadius: 14, strokeColor: HimaTheme.amber.opacity(0.6))
+                            }
+                            .buttonStyle(.plain)
+
+                            Button {
+                                _ = appState.loadArgentinaSamplePack()
+                            } label: {
+                                Label("Pack Demo AR", systemImage: "flag.fill")
+                                    .font(.subheadline.bold())
+                                    .foregroundStyle(HimaTheme.amber)
+                                    .frame(maxWidth: .infinity, minHeight: 46)
+                                    .himaCard(cornerRadius: 14, strokeColor: HimaTheme.borderSubtle)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
+                        .listRowBackground(Color.clear)
+
+                        if let banner = statusBanner {
+                            Text(banner)
+                                .font(.caption.bold())
+                                .foregroundStyle(HimaTheme.safeGreen)
+                                .listRowBackground(HimaTheme.bgCard)
+                        }
+                    }
+
+                    // Alert Preferences
+                    Section("Alertas y Voz (Español)") {
+                        Toggle("Alertas de voz (TTS)", isOn: Binding(
+                            get: { appState.voiceService.isVoiceEnabled },
+                            set: { appState.voiceService.isVoiceEnabled = $0 }
+                        ))
+                        .tint(HimaTheme.amber)
+
+                        Toggle("Sonido de radar (chime)", isOn: Binding(
+                            get: { appState.voiceService.isChimeEnabled },
+                            set: { appState.voiceService.isChimeEnabled = $0 }
+                        ))
+                        .tint(HimaTheme.amber)
+
+                        Toggle("Vibración háptica", isOn: Binding(
+                            get: { appState.voiceService.isHapticsEnabled },
+                            set: { appState.voiceService.isHapticsEnabled = $0 }
+                        ))
+                        .tint(HimaTheme.amber)
+
+                        Picker("Tolerancia exceso", selection: Binding(
+                            get: { appState.radarEngine.config.overspeedToleranceKmh },
+                            set: { appState.radarEngine.config.overspeedToleranceKmh = $0 }
+                        )) {
+                            Text("+0 km/h").tag(0.0)
+                            Text("+5 km/h").tag(5.0)
+                            Text("+10 km/h").tag(10.0)
+                        }
+
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Anticipación base: \(Int(appState.radarEngine.config.baseWarningMeters)) m")
+                                .font(.subheadline)
+                            Slider(value: Binding(
+                                get: { appState.radarEngine.config.baseWarningMeters },
+                                set: { appState.radarEngine.config.baseWarningMeters = $0 }
+                            ), in: 300...1200, step: 50)
+                            .tint(HimaTheme.amber)
+                        }
+
+                        Button {
+                            appState.voiceService.testAlert()
+                        } label: {
+                            Label("Probar alerta de voz", systemImage: "speaker.wave.2.fill")
+                                .foregroundStyle(HimaTheme.amber)
+                        }
+                    }
+                    .listRowBackground(HimaTheme.bgCard)
+
+                    // Cameras List
+                    Section("Base de Radares (\(filteredCameras.count))") {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 8) {
+                                sourcePill(title: "Todos", source: nil)
+                                ForEach(CameraSource.allCases) { src in
+                                    sourcePill(title: src.displayName, source: src)
+                                }
+                            }
+                        }
+                        .listRowBackground(HimaTheme.bgPrimary)
+
+                        ForEach(filteredCameras) { cam in
+                            HStack(spacing: 12) {
+                                Image(systemName: cam.kind.systemImage)
+                                    .font(.system(size: 18, weight: .bold))
+                                    .foregroundStyle(cam.isEnabled ? cam.kind.color : HimaTheme.textSecondary)
+                                    .frame(width: 38, height: 38)
+                                    .background(cam.kind.color.opacity(0.15))
+                                    .clipShape(Circle())
+
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(cam.name)
+                                        .font(.subheadline.bold())
+                                        .foregroundStyle(cam.isEnabled ? HimaTheme.textPrimary : HimaTheme.textSecondary)
+                                        .lineLimit(1)
+                                    HStack(spacing: 6) {
+                                        if let limit = cam.speedLimitKmh {
+                                            Text("Máx \(limit)")
+                                                .font(.caption2.bold())
+                                                .foregroundStyle(.white)
+                                                .padding(.horizontal, 6)
+                                                .padding(.vertical, 2)
+                                                .background(HimaTheme.alertRed)
+                                                .clipShape(Capsule())
+                                        }
+                                        Text(cam.source.displayName)
+                                            .font(.caption2)
+                                            .foregroundStyle(HimaTheme.textSecondary)
+                                        if let loc = appState.locationEngine.currentLocation {
+                                            let d = GeoMath.haversineDistance(loc.coordinate, cam.coordinate)
+                                            Text("• \(GeoMath.formatDistanceCompact(d))")
+                                                .font(.caption2)
+                                                .foregroundStyle(HimaTheme.routeCyan)
+                                        }
+                                    }
+                                }
+                                Spacer()
+                                Toggle("", isOn: Binding(
+                                    get: { cam.isEnabled },
+                                    set: { val in
+                                        cam.isEnabled = val
+                                        try? modelContext.save()
+                                        appState.refreshCameraCache()
+                                    }
+                                ))
+                                .labelsHidden()
+                                .tint(HimaTheme.safeGreen)
+                            }
+                            .listRowBackground(HimaTheme.bgCard)
+                        }
+                        .onDelete { offsets in
+                            for idx in offsets {
+                                modelContext.delete(filteredCameras[idx])
+                            }
+                            try? modelContext.save()
+                            appState.refreshCameraCache()
+                        }
+                    }
+                }
+                .scrollContentBackground(.hidden)
+                .searchable(text: $searchText, prompt: "Buscar radar o ruta…")
+            }
+            .navigationTitle("Radares y Alertas")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        showManualAddSheet = true
+                    } label: {
+                        Image(systemName: "plus.circle.fill")
+                            .foregroundStyle(HimaTheme.amber)
+                    }
+                }
+            }
+            .sheet(isPresented: $showManualAddSheet) {
+                ManualCameraAddSheet()
+            }
+            .fileImporter(
+                isPresented: $showFileImporter,
+                allowedContentTypes: [
+                    UTType(filenameExtension: "gpx") ?? .xml,
+                    .commaSeparatedText,
+                    .plainText,
+                    .xml
+                ],
+                allowsMultipleSelection: false
+            ) { result in
+                handleFileImport(result)
+            }
+        }
+    }
+
+    private func fetchOSMCameras() {
+        let center = appState.locationEngine.currentLocation?.coordinate ?? CLLocationCoordinate2D(latitude: -34.6037, longitude: -58.3816)
+        isFetchingOSM = true
+        statusBanner = nil
+        Task {
+            do {
+                let dtos = try await appState.overpassService.fetchSpeedCameras(around: center, halfSpanDegrees: 0.55)
+                let res = appState.importCameras(dtos)
+                statusBanner = "OpenStreetMap: +\(res.added) radares nuevos (\(res.skipped) ya existían)."
+                appState.showToast("OSM: +\(res.added) radares")
+            } catch {
+                statusBanner = error.localizedDescription
+                appState.showToast("Error consultando OSM")
+            }
+            isFetchingOSM = false
+        }
+    }
+
+    private func handleFileImport(_ result: Result<[URL], Error>) {
+        guard case .success(let urls) = result, let url = urls.first else { return }
+        let secured = url.startAccessingSecurityScopedResource()
+        defer { if secured { url.stopAccessingSecurityScopedResource() } }
+
+        do {
+            let data = try Data(contentsOf: url)
+            let ext = url.pathExtension.lowercased()
+            let parsed: [ImportedCameraDTO]
+            if ext == "gpx" || ext == "xml" {
+                parsed = GPXService.parseGPXWaypoints(data: data, source: .importedGPX)
+            } else {
+                let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1) ?? ""
+                parsed = GPXService.parseCSVRadars(text: text, source: .importedCSV)
+            }
+            let res = appState.importCameras(parsed)
+            statusBanner = "Archivo importado: +\(res.added) radares nuevos (\(res.skipped) duplicados)."
+            appState.showToast("+\(res.added) radares importados")
+        } catch {
+            statusBanner = "No se pudo leer el archivo: \(error.localizedDescription)"
+        }
+    }
+
+    private func summaryPill(count: Int, label: String, color: Color) -> some View {
+        VStack(spacing: 2) {
+            Text("\(count)")
+                .font(.system(size: 18, weight: .black, design: .rounded))
+                .foregroundStyle(color)
+            Text(label)
+                .font(.caption2)
+                .foregroundStyle(HimaTheme.textSecondary)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 10)
+        .himaCard(cornerRadius: 12)
+    }
+
+    private func sourcePill(title: String, source: CameraSource?) -> some View {
+        let active = (sourceFilter == source)
+        return Button {
+            sourceFilter = source
+        } label: {
+            Text(title)
+                .font(.caption.bold())
+                .foregroundStyle(active ? .black : HimaTheme.textPrimary)
+                .padding(.horizontal, 12)
+                .frame(height: 30)
+                .background(active ? HimaTheme.amber : HimaTheme.bgElevated)
+                .clipShape(Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+private struct ManualCameraAddSheet: View {
+    @EnvironmentObject private var appState: AppState
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var name = ""
+    @State private var kind: CameraKind = .fixedRadar
+    @State private var speedLimitText = "80"
+    @State private var latText = ""
+    @State private var lonText = ""
+    @State private var notes = ""
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                TextField("Nombre (ej: Radar RN 40 km 120)", text: $name)
+                Picker("Tipo", selection: $kind) {
+                    ForEach(CameraKind.allCases) { k in
+                        Text(k.displayName).tag(k)
+                    }
+                }
+                TextField("Velocidad máxima (km/h)", text: $speedLimitText)
+                    .keyboardType(.numberPad)
+                TextField("Latitud", text: $latText)
+                    .keyboardType(.decimalPad)
+                TextField("Longitud", text: $lonText)
+                    .keyboardType(.decimalPad)
+                TextField("Notas", text: $notes)
+            }
+            .scrollContentBackground(.hidden)
+            .background(HimaTheme.bgPrimary)
+            .navigationTitle("Nuevo Radar Manual")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancelar") { dismiss() }
+                        .foregroundStyle(HimaTheme.textSecondary)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Guardar") {
+                        let lat = Double(latText.replacingOccurrences(of: ",", with: ".")) ?? 0
+                        let lon = Double(lonText.replacingOccurrences(of: ",", with: ".")) ?? 0
+                        guard GPXService.isValidCoordinate(lat: lat, lon: lon) else {
+                            appState.showToast("Coordenadas inválidas")
+                            return
+                        }
+                        let limit = Int(speedLimitText)
+                        let dto = ImportedCameraDTO(
+                            externalID: nil,
+                            name: name.isEmpty ? kind.displayName : name,
+                            kind: kind,
+                            source: .userReport,
+                            latitude: lat,
+                            longitude: lon,
+                            speedLimitKmh: limit,
+                            directionDegrees: nil,
+                            notes: notes
+                        )
+                        _ = appState.importCameras([dto])
+                        appState.showToast("Radar agregado")
+                        dismiss()
+                    }
+                    .foregroundStyle(HimaTheme.amber)
+                    .fontWeight(.bold)
+                }
+            }
+            .onAppear {
+                if let loc = appState.locationEngine.currentLocation?.coordinate {
+                    latText = String(format: "%.6f", loc.latitude)
+                    lonText = String(format: "%.6f", loc.longitude)
+                }
+            }
+        }
+    }
+}

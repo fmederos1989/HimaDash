@@ -1,0 +1,66 @@
+name: HimaDash
+options:
+  bundleIdPrefix: com.himadash
+  deploymentTarget:
+    iOS: "17.0"
+  xcodeVersion: "16.0"
+  createIntermediateGroups: true
+  defaultConfig: Release
+
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    SWIFT_STRICT_CONCURRENCY: minimal
+    IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+    ENABLE_USER_SCRIPT_SANDBOXING: NO
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+    DEVELOPMENT_LANGUAGE: es
+
+targets:
+  HimaDash:
+    type: application
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: HimaDash
+        excludes:
+          - "Resources/Info.plist"
+          - "Resources/Assets.xcassets"
+          - "Resources/SampleData"
+      - path: HimaDash/Resources/Assets.xcassets
+        buildPhase: resources
+      - path: HimaDash/Resources/SampleData/argentina_sample_radars.gpx
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_NAME: HimaDash
+        PRODUCT_BUNDLE_IDENTIFIER: com.himadash.app
+        INFOPLIST_FILE: HimaDash/Resources/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        TARGETED_DEVICE_FAMILY: "1"
+        SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: NO
+        ENABLE_BITCODE: NO
+        DEAD_CODE_STRIPPING: YES
+        SWIFT_EMIT_LOC_STRINGS: YES
+    scheme:
+      testTargets:
+        - HimaDashTests
+
+  HimaDashTests:
+    type: bundle.unit-test
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: HimaDashTests
+    dependencies:
+      - target: HimaDash
+    settings:
+      base:
+        PRODUCT_NAME: HimaDashTests
+        PRODUCT_BUNDLE_IDENTIFIER: com.himadash.app.tests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/HimaDash.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/HimaDash"
+        BUNDLE_LOADER: "$(TEST_HOST)"

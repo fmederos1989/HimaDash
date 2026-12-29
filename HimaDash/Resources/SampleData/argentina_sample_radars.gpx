@@ -1,0 +1,132 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="HimaDash-SamplePack" xmlns="http://www.topografix.com/GPX/1/1">
+  <metadata>
+    <name>Radares Demo Argentina - HimaDash</name>
+    <desc>Pack de ejemplo con radares fijos, fotomultas y controles en rutas populares de Argentina (Buenos Aires, Córdoba, Mendoza y Ruta 40). Verificar siempre la señalización oficial vigente.</desc>
+  </metadata>
+  <wpt lat="-34.5528" lon="-58.4789">
+    <name>Radar Gral. Paz - Saavedra @80</name>
+    <desc>Fotomulta fija velocidad máxima 80 km/h</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.5881" lon="-58.5086">
+    <name>Radar Gral. Paz - Devoto @80</name>
+    <desc>Fotomulta fija velocidad máxima 80 km/h</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.6584" lon="-58.5269">
+    <name>Radar Gral. Paz - Mataderos @80</name>
+    <desc>Fotomulta fija velocidad máxima 80 km/h</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.5180" lon="-58.5256">
+    <name>Radar Panamericana - Martínez @100</name>
+    <desc>Radar fijo Acceso Norte máxima 100 km/h</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.4820" lon="-58.5875">
+    <name>Radar Panamericana - San Isidro @110</name>
+    <desc>Radar fijo autopista máxima 110 km/h</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.4275" lon="-58.6518">
+    <name>Radar Panamericana - Pacheco @100</name>
+    <desc>Radar fijo Acceso Norte máxima 100 km/h</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.6295" lon="-58.3992">
+    <name>Fotomulta AU 25 de Mayo @100</name>
+    <desc>Cámara fija autopista 25 de Mayo máxima 100 km/h</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.6144" lon="-58.3742">
+    <name>Semáforo Fotomulta Av. 9 de Julio @60</name>
+    <desc>Control de semáforo rojo y exceso de velocidad 60 km/h</desc>
+    <sym>Red Light Camera</sym>
+  </wpt>
+  <wpt lat="-34.5772" lon="-58.4148">
+    <name>Radar Lugones - Palermo @100</name>
+    <desc>Fotomulta fija Av. Lugones máxima 100 km/h</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.7215" lon="-58.2683">
+    <name>Radar AU BsAs-La Plata - Quilmes @100</name>
+    <desc>Radar fijo autopista máxima 100 km/h</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.8634" lon="-58.0956">
+    <name>Radar AU BsAs-La Plata - Villa Elisa @100</name>
+    <desc>Radar fijo autopista máxima 100 km/h</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-35.1455" lon="-57.9912">
+    <name>Radar Ruta 2 - Samborombón @100</name>
+    <desc>Fotomulta fija Autovía 2 máxima 100 km/h</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-35.5812" lon="-58.0063">
+    <name>Radar Ruta 2 - Chascomús @80</name>
+    <desc>Radar fijo acceso Chascomús máxima 80 km/h</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-36.3142" lon="-57.6805">
+    <name>Radar Ruta 2 - Dolores @80</name>
+    <desc>Fotomulta fija cruce Dolores máxima 80 km/h</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-37.9348" lon="-57.5831">
+    <name>Radar Ruta 2 - Acceso Mar del Plata @60</name>
+    <desc>Radar fijo ingreso urbano máxima 60 km/h</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-31.4309" lon="-64.2896">
+    <name>Control Policial AU Córdoba-Carlos Paz @80</name>
+    <desc>Control policía caminera radar móvil frecuente 80 km/h</desc>
+    <sym>Police</sym>
+  </wpt>
+  <wpt lat="-31.3204" lon="-64.4581">
+    <name>Radar Ruta 38 - Bialet Massé @60</name>
+    <desc>Radar fijo zona urbana Valle de Punilla 60 km/h</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-31.0968" lon="-64.4832">
+    <name>Control Caminera - La Falda @60</name>
+    <desc>Control policial habitual sobre RN 38 máxima 60 km/h</desc>
+    <sym>Police</sym>
+  </wpt>
+  <wpt lat="-31.6184" lon="-64.5973">
+    <name>Peligro Curva Altas Cumbres RP34 @40</name>
+    <desc>Curva cerrada con posible ripio y neblina</desc>
+    <sym>Hazard</sym>
+  </wpt>
+  <wpt lat="-32.9126" lon="-68.8439">
+    <name>Radar Acceso Sur Mendoza @100</name>
+    <desc>Fotomulta fija RN 40 Mendoza máxima 100 km/h</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-32.9278" lon="-69.1814">
+    <name>Control Potrerillos RN 7 @80</name>
+    <desc>Control vial frecuente en corredor andino 80 km/h</desc>
+    <sym>Police</sym>
+  </wpt>
+  <wpt lat="-32.6012" lon="-69.3490">
+    <name>Peligro Ripio Uspallata RN 7 @60</name>
+    <desc>Zona de viento cruzado y desprendimiento de piedras</desc>
+    <sym>Hazard</sym>
+  </wpt>
+  <wpt lat="-41.1328" lon="-71.2456">
+    <name>Radar RN 40 Acceso Bariloche @60</name>
+    <desc>Fotomulta fija ingreso a San Carlos de Bariloche 60 km/h</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-40.7618" lon="-71.6462">
+    <name>Control Ruta 7 Lagos - Villa La Angostura @60</name>
+    <desc>Control policial y fauna suelta en calzada 60 km/h</desc>
+    <sym>Police</sym>
+  </wpt>
+  <wpt lat="-40.1578" lon="-71.3534">
+    <name>Peligro Hielo / Ripio Siete Lagos @60</name>
+    <desc>Precaución curvas sombrías y ripio suelto</desc>
+    <sym>Hazard</sym>
+  </wpt>
+</gpx>

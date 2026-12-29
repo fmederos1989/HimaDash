@@ -1,0 +1,415 @@
+import UIKit
+import CoreVideo
+import CoreGraphics
+
+/// Renders crisp circular-safe Tripper Dash cockpit frames for both:
+/// - In-app Himalayan 450 TFT simulator (`UIImage`)
+/// - VideoToolbox H.264 hardware encoder (`CVPixelBuffer`)
+final class TripperDashRenderer {
+    private var pulsePhase: Bool = false
+
+    func renderFrame(
+        size: CGSize,
+        state: NavigationDisplayState,
+        mapSnapshot: UIImage?
+    ) -> (image: UIImage, pixelBuffer: CVPixelBuffer?) {
+        pulsePhase.toggle()
+
+        let w = max(200, Int(size.width))
+        let h = max(200, Int(size.height))
+        let targetSize = CGSize(width: w, height: h)
+
+        let format = UIGraphicsImageRendererFormat.default()
+        format.scale = 1.0
+        format.opaque = true
+
+        let image = UIGraphicsImageRenderer(size: targetSize, format: format).image { rendererCtx in
+            let ctx = rendererCtx.cgContext
+            let rect = CGRect(origin: .zero, size: targetSize)
+
+            // Base Hanle Black background
+            ctx.setFillColor(HimaTheme.uiBgPrimary.cgColor)
+            ctx.fill(rect)
+
+            let center = CGPoint(x: targetSize.width * 0.5, y: targetSize.height * 0.5)
+            let radius = min(targetSize.width, targetSize.height) * 0.495
+
+            ctx.saveGState()
+            if w == h {
+                ctx.addEllipse(in: CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2))
+                ctx.clip()
+            }
+
+            switch state.displayMode {
+            case .map3D:
+                drawMapMode(ctx: ctx, rect: rect, center: center, radius: radius, state: state, mapSnapshot: mapSnapshot)
+            case .turnFocus:
+                drawTurnFocusMode(ctx: ctx, rect: rect, center: center, radius: radius, state: state)
+            case .compassOffroad:
+                drawCompassMode(ctx: ctx, rect: rect, center: center, radius: radius, state: state)
+            case .telemetryRadar:
+                drawTelemetryRadarMode(ctx: ctx, rect: rect, center: center, radius: radius, state: state)
+            }
+
+            // Active Radar Alert Ring & Pill overlay (Waze-style high visibility!)
+            if let alert = state.activeRadarAlert {
+                drawRadarOverride(ctx: ctx, rect: rect, center: center, radius: radius, alert: alert, pulse: pulsePhase)
+            } else {
+                // Subtle outer Himalayan gold bezel accent
+                ctx.setStrokeColor(HimaTheme.uiAmber.withAlphaComponent(0.35).cgColor)
+                ctx.setLineWidth(3)
+                if w == h {
+                    ctx.strokeEllipse(in: CGRect(x: center.x - radius + 2, y: center.y - radius + 2, width: radius * 2 - 4, height: radius * 2 - 4))
+                }
+            }
+
+            // Tiny REC dot in top-right safe area
+            if state.isRecording {
+                let dotX = center.x + radius * 0.54
+                let dotY = center.y - radius * 0.52
+                ctx.setFillColor(HimaTheme.uiAlertRed.withAlphaComponent(pulsePhase ? 1.0 : 0.45).cgColor)
+                ctx.fillEllipse(in: CGRect(x: dotX - 6, y: dotY - 6, width: 12, height: 12))
+            }
+
+            ctx.restoreGState()
+        }
+
+        let buffer = makePixelBuffer(from: image, width: w, height: h)
+        return (image, buffer)
+    }
+
+    // MARK: - Mode 1: Map 3D / Moving Map
+
+    private func drawMapMode(ctx: CGContext, rect: CGRect, center: CGPoint, radius: CGFloat, state: NavigationDisplayState, mapSnapshot: UIImage?) {
+        if let snap = mapSnapshot {
+            // Aspect-fill draw
+            let scale = max(rect.width / snap.size.width, rect.height / snap.size.height)
+            let drawSize = CGSize(width: snap.size.width * scale, height: snap.size.height * scale)
+            let drawRect = CGRect(
+                x: center.x - drawSize.width * 0.5,
+                y: center.y - drawSize.height * 0.5,
+                width: drawSize.width,
+                height: drawSize.height
+            )
+            snap.draw(in: drawRect)
+
+            // Dark readability scrim top & bottom
+            ctx.setFillColor(UIColor.black.withAlphaComponent(0.28).cgColor)
+            ctx.fill(rect)
+        } else {
+            // Stylized tactical grid placeholder when no map snapshot yet
+            drawTacticalGrid(ctx: ctx, rect: rect)
+            // Draw cyan route ribbon
+            ctx.setStrokeColor(HimaTheme.uiRouteCyan.withAlphaComponent(0.85).cgColor)
+            ctx.setLineWidth(10)
+            ctx.setLineCap(.round)
+            ctx.move(to: CGPoint(x: center.x - 10, y: rect.maxY - 20))
+            ctx.addCurve(
+                to: CGPoint(x: center.x + 12, y: rect.minY + 95),
+                control1: CGPoint(x: center.x + 48, y: center.y + 45),
+                control2: CGPoint(x: center.x - 52, y: center.y - 30)
+            )
+            ctx.strokePath()
+        }
+
+        // Rider navigation chevron at lower center
+        let riderY = center.y + radius * 0.16
+        drawRiderChevron(ctx: ctx, at: CGPoint(x: center.x, y: riderY), size: 22)
+
+        // Top Maneuver Banner
+        if state.isNavigating {
+            let bannerW = min(rect.width * 0.78, 340)
+            let bannerH: CGFloat = 74
+            let bannerRect = CGRect(x: center.x - bannerW * 0.5, y: max(22, center.y - radius * 0.80), width: bannerW, height: bannerH)
+            drawRoundedPanel(ctx: ctx, rect: bannerRect, fill: HimaTheme.uiBgCard.withAlphaComponent(0.92), stroke: HimaTheme.uiRouteCyan.withAlphaComponent(0.75), radius: 22)
+
+            if let icon = UIImage(systemName: state.maneuver.systemImage)?.withTintColor(HimaTheme.uiAmber, renderingMode: .alwaysOriginal) {
+                icon.draw(in: CGRect(x: bannerRect.minX + 16, y: bannerRect.midY - 20, width: 40, height: 40))
+            }
+
+            let distText = GeoMath.formatDistance(state.distanceToNextTurnMeters)
+            drawText(distText, in: CGRect(x: bannerRect.minX + 66, y: bannerRect.minY + 10, width: bannerRect.width - 78, height: 32), font: .systemFont(ofSize: 27, weight: .black), color: .white, align: .left)
+
+            let subText = state.currentInstruction.isEmpty ? "Continuá" : state.currentInstruction
+            drawText(subText, in: CGRect(x: bannerRect.minX + 66, y: bannerRect.minY + 42, width: bannerRect.width - 78, height: 22), font: .systemFont(ofSize: 15, weight: .semibold), color: UIColor(white: 0.82, alpha: 1), align: .left)
+        } else {
+            let pillW = min(rect.width * 0.58, 220)
+            let pillRect = CGRect(x: center.x - pillW * 0.5, y: max(28, center.y - radius * 0.76), width: pillW, height: 36)
+            drawRoundedPanel(ctx: ctx, rect: pillRect, fill: HimaTheme.uiBgCard.withAlphaComponent(0.86), stroke: HimaTheme.uiAmber.withAlphaComponent(0.55), radius: 18)
+            drawText("HIMADASH • \(GeoMath.cardinalDirection(for: state.courseDegrees)) \(Int(state.courseDegrees))°", in: pillRect.insetBy(dx: 8, dy: 8), font: .systemFont(ofSize: 14, weight: .bold), color: HimaTheme.uiAmber, align: .center)
+        }
+
+        // Bottom HUD Capsule (Speed | ETA | Limit)
+        let hudW = min(rect.width * 0.76, 320)
+        let hudH: CGFloat = 76
+        let hudRect = CGRect(x: center.x - hudW * 0.5, y: min(rect.maxY - hudH - 22, center.y + radius * 0.44), width: hudW, height: hudH)
+        drawRoundedPanel(ctx: ctx, rect: hudRect, fill: HimaTheme.uiBgCard.withAlphaComponent(0.92), stroke: HimaTheme.uiAmber.withAlphaComponent(0.45), radius: 24)
+
+        // Speed on left
+        let speedStr = "\(Int(state.speedKmh.rounded()))"
+        drawText(speedStr, in: CGRect(x: hudRect.minX + 18, y: hudRect.minY + 8, width: 92, height: 42), font: .monospacedDigitSystemFont(ofSize: 38, weight: .black), color: .white, align: .center)
+        drawText("KM/H", in: CGRect(x: hudRect.minX + 18, y: hudRect.minY + 48, width: 92, height: 18), font: .systemFont(ofSize: 11, weight: .bold), color: HimaTheme.uiAmber, align: .center)
+
+        // Center ETA or Trip
+        if state.isNavigating {
+            let etaStr = GeoMath.formatETA(remainingSeconds: state.remainingTimeSeconds)
+            let remStr = GeoMath.formatDistanceCompact(state.remainingDistanceMeters)
+            drawText(etaStr, in: CGRect(x: hudRect.midX - 54, y: hudRect.minY + 14, width: 108, height: 28), font: .monospacedDigitSystemFont(ofSize: 23, weight: .bold), color: HimaTheme.uiRouteCyan, align: .center)
+            drawText(remStr, in: CGRect(x: hudRect.midX - 54, y: hudRect.minY + 44, width: 108, height: 20), font: .systemFont(ofSize: 14, weight: .semibold), color: UIColor(white: 0.78, alpha: 1), align: .center)
+        } else {
+            let altStr = "\(Int(state.altitudeMeters)) m"
+            drawText(altStr, in: CGRect(x: hudRect.midX - 54, y: hudRect.minY + 14, width: 108, height: 28), font: .monospacedDigitSystemFont(ofSize: 22, weight: .bold), color: UIColor(white: 0.92, alpha: 1), align: .center)
+            drawText("ALTITUD", in: CGRect(x: hudRect.midX - 54, y: hudRect.minY + 44, width: 108, height: 18), font: .systemFont(ofSize: 11, weight: .bold), color: UIColor(white: 0.65, alpha: 1), align: .center)
+        }
+
+        // Right: Speed Limit sign if available
+        if let limit = state.speedLimitKmh {
+            drawSpeedLimitSign(ctx: ctx, center: CGPoint(x: hudRect.maxX - 44, y: hudRect.midY), radius: 24, limit: limit)
+        } else if let nearest = state.nearestRadarDistanceMeters, nearest < 3000 {
+            drawText(GeoMath.formatDistanceCompact(nearest), in: CGRect(x: hudRect.maxX - 84, y: hudRect.minY + 18, width: 70, height: 22), font: .systemFont(ofSize: 15, weight: .bold), color: HimaTheme.uiAmber, align: .center)
+            drawText("RADAR", in: CGRect(x: hudRect.maxX - 84, y: hudRect.minY + 42, width: 70, height: 16), font: .systemFont(ofSize: 10, weight: .bold), color: UIColor(white: 0.7, alpha: 1), align: .center)
+        }
+    }
+
+    // MARK: - Mode 2: Turn Focus (Ultra-High Contrast)
+
+    private func drawTurnFocusMode(ctx: CGContext, rect: CGRect, center: CGPoint, radius: CGFloat, state: NavigationDisplayState) {
+        drawTacticalGrid(ctx: ctx, rect: rect)
+
+        let iconName = state.isNavigating ? state.maneuver.systemImage : "safari.fill"
+        let iconColor = state.isNavigating ? HimaTheme.uiAmber : HimaTheme.uiRouteCyan
+        let iconSize = min(rect.width, rect.height) * 0.30
+        if let icon = UIImage(systemName: iconName)?.withTintColor(iconColor, renderingMode: .alwaysOriginal) {
+            icon.draw(in: CGRect(x: center.x - iconSize * 0.5, y: center.y - iconSize * 0.92, width: iconSize, height: iconSize))
+        }
+
+        let mainLabel = state.isNavigating ? GeoMath.formatDistance(state.distanceToNextTurnMeters) : "\(Int(state.speedKmh.rounded())) km/h"
+        drawText(mainLabel, in: CGRect(x: center.x - 160, y: center.y + 8, width: 320, height: 64), font: .monospacedDigitSystemFont(ofSize: 54, weight: .black), color: .white, align: .center)
+
+        let subLabel = state.isNavigating ? (state.currentInstruction.isEmpty ? "Seguí derecho" : state.currentInstruction) : "Sin ruta activa"
+        drawText(subLabel, in: CGRect(x: center.x - 150, y: center.y + 74, width: 300, height: 48), font: .systemFont(ofSize: 19, weight: .bold), color: HimaTheme.uiRouteCyan, align: .center)
+
+        if state.isNavigating {
+            let bottomText = "ETA \(GeoMath.formatETA(remainingSeconds: state.remainingTimeSeconds))  •  \(GeoMath.formatDistanceCompact(state.remainingDistanceMeters))"
+            drawText(bottomText, in: CGRect(x: center.x - 140, y: center.y + radius * 0.56, width: 280, height: 28), font: .systemFont(ofSize: 17, weight: .bold), color: UIColor(white: 0.85, alpha: 1), align: .center)
+        }
+    }
+
+    // MARK: - Mode 3: Off-Road Compass (Ripio / Ruta 40)
+
+    private func drawCompassMode(ctx: CGContext, rect: CGRect, center: CGPoint, radius: CGFloat, state: NavigationDisplayState) {
+        let compassR = min(rect.width, rect.height) * 0.37
+        ctx.setStrokeColor(UIColor(white: 0.32, alpha: 1).cgColor)
+        ctx.setLineWidth(2)
+        ctx.strokeEllipse(in: CGRect(x: center.x - compassR, y: center.y - compassR, width: compassR * 2, height: compassR * 2))
+
+        // Rotating tick marks relative to rider heading
+        for deg in stride(from: 0, to: 360, by: 15) {
+            let relDeg = Double(deg) - state.courseDegrees - 90.0
+            let rad = GeoMath.degreesToRadians(relDeg)
+            let isMajor = deg % 90 == 0
+            let isMid = deg % 45 == 0
+            let innerR = compassR - (isMajor ? 22 : (isMid ? 14 : 8))
+            let p1 = CGPoint(x: center.x + CGFloat(cos(rad)) * innerR, y: center.y + CGFloat(sin(rad)) * innerR)
+            let p2 = CGPoint(x: center.x + CGFloat(cos(rad)) * compassR, y: center.y + CGFloat(sin(rad)) * compassR)
+
+            ctx.setStrokeColor((deg == 0 ? HimaTheme.uiAlertRed : (isMajor ? HimaTheme.uiAmber : UIColor(white: 0.55, alpha: 1))).cgColor)
+            ctx.setLineWidth(isMajor ? 4 : 2)
+            ctx.move(to: p1)
+            ctx.addLine(to: p2)
+            ctx.strokePath()
+
+            if isMajor {
+                let label = deg == 0 ? "N" : (deg == 90 ? "E" : (deg == 180 ? "S" : "O"))
+                let lr = compassR - 42
+                let lx = center.x + CGFloat(cos(rad)) * lr
+                let ly = center.y + CGFloat(sin(rad)) * lr
+                drawText(label, in: CGRect(x: lx - 16, y: ly - 14, width: 32, height: 28), font: .systemFont(ofSize: 21, weight: .black), color: deg == 0 ? HimaTheme.uiAlertRed : HimaTheme.uiAmber, align: .center)
+            }
+        }
+
+        // Fixed top heading triangle
+        ctx.setFillColor(HimaTheme.uiAmber.cgColor)
+        ctx.move(to: CGPoint(x: center.x, y: center.y - compassR - 6))
+        ctx.addLine(to: CGPoint(x: center.x - 10, y: center.y - compassR - 22))
+        ctx.addLine(to: CGPoint(x: center.x + 10, y: center.y - compassR - 22))
+        ctx.closePath()
+        ctx.fillPath()
+
+        // Center telemetry
+        drawText("\(Int(state.courseDegrees.rounded()))° \(GeoMath.cardinalDirection(for: state.courseDegrees))", in: CGRect(x: center.x - 110, y: center.y - 52, width: 220, height: 34), font: .monospacedDigitSystemFont(ofSize: 28, weight: .bold), color: HimaTheme.uiAmber, align: .center)
+        drawText("\(Int(state.speedKmh.rounded())) km/h", in: CGRect(x: center.x - 110, y: center.y - 10, width: 220, height: 42), font: .monospacedDigitSystemFont(ofSize: 34, weight: .black), color: .white, align: .center)
+        drawText("ALT \(Int(state.altitudeMeters.rounded())) m s.n.m.", in: CGRect(x: center.x - 120, y: center.y + 38, width: 240, height: 24), font: .systemFont(ofSize: 16, weight: .bold), color: HimaTheme.uiRouteCyan, align: .center)
+    }
+
+    // MARK: - Mode 4: Telemetry & Radar Focus
+
+    private func drawTelemetryRadarMode(ctx: CGContext, rect: CGRect, center: CGPoint, radius: CGFloat, state: NavigationDisplayState) {
+        drawTacticalGrid(ctx: ctx, rect: rect)
+
+        // Giant speedometer
+        drawText("\(Int(state.speedKmh.rounded()))", in: CGRect(x: center.x - 150, y: center.y - 84, width: 300, height: 110), font: .monospacedDigitSystemFont(ofSize: 96, weight: .black), color: .white, align: .center)
+        drawText("KM/H", in: CGRect(x: center.x - 80, y: center.y + 22, width: 160, height: 24), font: .systemFont(ofSize: 18, weight: .black), color: HimaTheme.uiAmber, align: .center)
+
+        // Trip stats row
+        let tripStr = GeoMath.formatDistanceCompact(state.recordedDistanceMeters)
+        let durStr = GeoMath.formatChrono(state.recordedDurationSeconds)
+        drawText("VIAJE \(tripStr)   •   \(durStr)", in: CGRect(x: center.x - 150, y: center.y + 62, width: 300, height: 26), font: .monospacedDigitSystemFont(ofSize: 16, weight: .bold), color: UIColor(white: 0.85, alpha: 1), align: .center)
+
+        // Nearest radar badge
+        let radarText: String
+        if let dist = state.nearestRadarDistanceMeters {
+            radarText = "PRÓX. RADAR: \(GeoMath.formatDistance(dist))"
+        } else {
+            radarText = "SIN RADARES CERCANOS"
+        }
+        drawText(radarText, in: CGRect(x: center.x - 150, y: center.y + 98, width: 300, height: 24), font: .systemFont(ofSize: 15, weight: .bold), color: state.activeRadarAlert != nil ? HimaTheme.uiAlertRed : HimaTheme.uiSafeGreen, align: .center)
+    }
+
+    // MARK: - Radar Override Overlay
+
+    private func drawRadarOverride(ctx: CGContext, rect: CGRect, center: CGPoint, radius: CGFloat, alert: ActiveRadarAlert, pulse: Bool) {
+        let ringColor: UIColor
+        if alert.isOverspeeding {
+            ringColor = pulse ? HimaTheme.uiAlertRed : UIColor(hex: "#FF6B6B")
+        } else if alert.severity == .imminent {
+            ringColor = HimaTheme.uiAlertRed
+        } else {
+            ringColor = HimaTheme.uiAmber
+        }
+
+        // High-contrast outer alert ring
+        ctx.setStrokeColor(ringColor.cgColor)
+        ctx.setLineWidth(alert.isOverspeeding ? 14 : 9)
+        if rect.width == rect.height {
+            ctx.strokeEllipse(in: CGRect(x: center.x - radius + 7, y: center.y - radius + 7, width: radius * 2 - 14, height: radius * 2 - 14))
+        } else {
+            ctx.stroke(rect.insetBy(dx: 6, dy: 6))
+        }
+
+        // Prominent floating Waze-style alert pill
+        let pillW = min(rect.width * 0.82, 330)
+        let pillH: CGFloat = 78
+        let pillRect = CGRect(x: center.x - pillW * 0.5, y: max(22, center.y - radius * 0.78), width: pillW, height: pillH)
+        drawRoundedPanel(ctx: ctx, rect: pillRect, fill: ringColor.withAlphaComponent(0.95), stroke: .white.withAlphaComponent(0.85), radius: 26)
+
+        if let icon = UIImage(systemName: alert.kind.systemImage)?.withTintColor(.white, renderingMode: .alwaysOriginal) {
+            icon.draw(in: CGRect(x: pillRect.minX + 18, y: pillRect.midY - 21, width: 42, height: 42))
+        }
+
+        let title = alert.isOverspeeding ? "¡BAJÁ LA VELOCIDAD!" : alert.kind.shortLabel
+        drawText(title, in: CGRect(x: pillRect.minX + 68, y: pillRect.minY + 12, width: pillRect.width - 142, height: 24), font: .systemFont(ofSize: 16, weight: .black), color: .white, align: .left)
+        drawText(GeoMath.formatDistance(alert.distanceMeters), in: CGRect(x: pillRect.minX + 68, y: pillRect.minY + 34, width: pillRect.width - 142, height: 34), font: .monospacedDigitSystemFont(ofSize: 29, weight: .black), color: .white, align: .left)
+
+        if let limit = alert.speedLimitKmh {
+            drawSpeedLimitSign(ctx: ctx, center: CGPoint(x: pillRect.maxX - 42, y: pillRect.midY), radius: 26, limit: limit)
+        }
+    }
+
+    // MARK: - Drawing Primitives
+
+    private func drawTacticalGrid(ctx: CGContext, rect: CGRect) {
+        ctx.setFillColor(UIColor(hex: "#0A0E14").cgColor)
+        ctx.fill(rect)
+        ctx.setStrokeColor(UIColor(white: 0.18, alpha: 0.5).cgColor)
+        ctx.setLineWidth(1)
+        let step: CGFloat = 40
+        for x in stride(from: CGFloat(0), through: rect.width, by: step) {
+            ctx.move(to: CGPoint(x: x, y: 0))
+            ctx.addLine(to: CGPoint(x: x, y: rect.height))
+        }
+        for y in stride(from: CGFloat(0), through: rect.height, by: step) {
+            ctx.move(to: CGPoint(x: 0, y: y))
+            ctx.addLine(to: CGPoint(x: rect.width, y: y))
+        }
+        ctx.strokePath()
+    }
+
+    private func drawRiderChevron(ctx: CGContext, at point: CGPoint, size: CGFloat) {
+        ctx.saveGState()
+        ctx.translateBy(x: point.x, y: point.y)
+        ctx.setFillColor(UIColor.black.withAlphaComponent(0.55).cgColor)
+        ctx.fillEllipse(in: CGRect(x: -size * 0.9, y: -size * 0.9, width: size * 1.8, height: size * 1.8))
+
+        ctx.setFillColor(HimaTheme.uiAmber.cgColor)
+        ctx.move(to: CGPoint(x: 0, y: -size * 0.95))
+        ctx.addLine(to: CGPoint(x: size * 0.72, y: size * 0.75))
+        ctx.addLine(to: CGPoint(x: 0, y: size * 0.35))
+        ctx.addLine(to: CGPoint(x: -size * 0.72, y: size * 0.75))
+        ctx.closePath()
+        ctx.fillPath()
+        ctx.restoreGState()
+    }
+
+    private func drawSpeedLimitSign(ctx: CGContext, center: CGPoint, radius: CGFloat, limit: Int) {
+        let rect = CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2)
+        ctx.setFillColor(UIColor.white.cgColor)
+        ctx.fillEllipse(in: rect)
+        ctx.setStrokeColor(HimaTheme.uiAlertRed.cgColor)
+        ctx.setLineWidth(5)
+        ctx.strokeEllipse(in: rect.insetBy(dx: 2.5, dy: 2.5))
+        drawText("\(limit)", in: rect.insetBy(dx: 4, dy: 10), font: .monospacedDigitSystemFont(ofSize: radius * 0.85, weight: .black), color: .black, align: .center)
+    }
+
+    private func drawRoundedPanel(ctx: CGContext, rect: CGRect, fill: UIColor, stroke: UIColor, radius: CGFloat) {
+        let path = UIBezierPath(roundedRect: rect, cornerRadius: radius)
+        ctx.setFillColor(fill.cgColor)
+        ctx.addPath(path.cgPath)
+        ctx.fillPath()
+        ctx.setStrokeColor(stroke.cgColor)
+        ctx.setLineWidth(2)
+        ctx.addPath(path.cgPath)
+        ctx.strokePath()
+    }
+
+    private func drawText(_ text: String, in rect: CGRect, font: UIFont, color: UIColor, align: NSTextAlignment) {
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.alignment = align
+        paragraph.lineBreakMode = .byTruncatingTail
+        let attrs: [NSAttributedString.Key: Any] = [
+            .font: font,
+            .foregroundColor: color,
+            .paragraphStyle: paragraph
+        ]
+        (text as NSString).draw(in: rect, withAttributes: attrs)
+    }
+
+    private func makePixelBuffer(from image: UIImage, width: Int, height: Int) -> CVPixelBuffer? {
+        guard let cgImage = image.cgImage else { return nil }
+        let attrs: [String: Any] = [
+            kCVPixelBufferCGImageCompatibilityKey as String: true,
+            kCVPixelBufferCGBitmapContextCompatibilityKey as String: true
+        ]
+        var buffer: CVPixelBuffer?
+        let status = CVPixelBufferCreate(
+            kCFAllocatorDefault,
+            width,
+            height,
+            kCVPixelFormatType_32BGRA,
+            attrs as CFDictionary,
+            &buffer
+        )
+        guard status == kCVReturnSuccess, let pixelBuffer = buffer else { return nil }
+
+        CVPixelBufferLockBaseAddress(pixelBuffer, [])
+        defer { CVPixelBufferUnlockBaseAddress(pixelBuffer, []) }
+
+        guard let baseAddress = CVPixelBufferGetBaseAddress(pixelBuffer) else { return nil }
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        let bitmapInfo = CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
+        guard let ctx = CGContext(
+            data: baseAddress,
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bytesPerRow: CVPixelBufferGetBytesPerRow(pixelBuffer),
+            space: colorSpace,
+            bitmapInfo: bitmapInfo
+        ) else {
+            return nil
+        }
+
+        ctx.draw(cgImage, in: CGRect(x: 0, y: 0, width: width, height: height))
+        return pixelBuffer
+    }
+}

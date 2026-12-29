@@ -1,0 +1,230 @@
+import Foundation
+import MapKit
+import CoreLocation
+import SwiftUI
+
+enum ManeuverType: String, Codable, Sendable {
+    case straight
+    case slightLeft
+    case slightRight
+    case turnLeft
+    case turnRight
+    case sharpLeft
+    case sharpRight
+    case uTurn
+    case roundabout
+    case merge
+    case arrive
+
+    var systemImage: String {
+        switch self {
+        case .straight: return "arrow.up"
+        case .slightLeft: return "arrow.up.left"
+        case .slightRight: return "arrow.up.right"
+        case .turnLeft: return "arrow.turn.up.left"
+        case .turnRight: return "arrow.turn.up.right"
+        case .sharpLeft: return "arrow.turn.down.left"
+        case .sharpRight: return "arrow.turn.down.right"
+        case .uTurn: return "arrow.uturn.down"
+        case .roundabout: return "arrow.triangle.2.circlepath"
+        case .merge: return "arrow.merge"
+        case .arrive: return "flag.checkered"
+        }
+    }
+
+    /// Compact code used inside K1G TLV route card updates.
+    var k1gCode: UInt8 {
+        switch self {
+        case .straight: return 0x01
+        case .slightLeft: return 0x02
+        case .slightRight: return 0x03
+        case .turnLeft: return 0x04
+        case .turnRight: return 0x05
+        case .sharpLeft: return 0x06
+        case .sharpRight: return 0x07
+        case .uTurn: return 0x08
+        case .roundabout: return 0x09
+        case .merge: return 0x0A
+        case .arrive: return 0x0F
+        }
+    }
+
+    static func parse(from instruction: String) -> ManeuverType {
+        let lower = instruction.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil)
+        if lower.contains("destino") || lower.contains("llegaste") || lower.contains("arrive") || lower.contains("destination") {
+            return .arrive
+        }
+        if lower.contains("rotonda") || lower.contains("roundabout") || lower.contains("glorieta") {
+            return .roundabout
+        }
+        if lower.contains("en u") || lower.contains("u-turn") || lower.contains("retorn") {
+            return .uTurn
+        }
+        if lower.contains("cerrada a la izquierda") || lower.contains("sharp left") {
+            return .sharpLeft
+        }
+        if lower.contains("cerrada a la derecha") || lower.contains("sharp right") {
+            return .sharpRight
+        }
+        if lower.contains("levemente a la izquierda") || lower.contains("ligeramente a la izquierda") || lower.contains("slight left") || lower.contains("bear left") || lower.contains("mantente a la izquierda") || lower.contains("keep left") {
+            return .slightLeft
+        }
+        if lower.contains("levemente a la derecha") || lower.contains("ligeramente a la derecha") || lower.contains("slight right") || lower.contains("bear right") || lower.contains("mantente a la derecha") || lower.contains("keep right") {
+            return .slightRight
+        }
+        if lower.contains("izquierda") || lower.contains("left") {
+            return .turnLeft
+        }
+        if lower.contains("derecha") || lower.contains("right") {
+            return .turnRight
+        }
+        if lower.contains("incorpor") || lower.contains("merge") {
+            return .merge
+        }
+        return .straight
+    }
+}
+
+struct RouteOption: Identifiable {
+    let id = UUID()
+    let label: String
+    let subtitle: String
+    let route: MKRoute
+    let radarsOnRouteCount: Int
+    let avoidsTolls: Bool
+    let avoidsHighways: Bool
+
+    var coordinates: [CLLocationCoordinate2D] {
+        let count = route.polyline.pointCount
+        var coords = Array(repeating: kCLLocationCoordinate2DInvalid, count: count)
+        route.polyline.getCoordinates(&coords, range: NSRange(location: 0, length: count))
+        return coords
+    }
+}
+
+enum AlertSeverity: String, Sendable {
+    case early
+    case imminent
+    case overspeed
+}
+
+struct ActiveRadarAlert: Identifiable, Equatable, Sendable {
+    var id: UUID { cameraID }
+    let cameraID: UUID
+    let name: String
+    let kind: CameraKind
+    let distanceMeters: Double
+    let speedLimitKmh: Int?
+    let currentSpeedKmh: Double
+    let isOverspeeding: Bool
+    let severity: AlertSeverity
+}
+
+enum DashDisplayMode: String, CaseIterable, Identifiable, Sendable {
+    case map3D
+    case turnFocus
+    case compassOffroad
+    case telemetryRadar
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .map3D: return "Mapa"
+        case .turnFocus: return "Giros"
+        case .compassOffroad: return "Brújula"
+        case .telemetryRadar: return "Radar"
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .map3D: return "map.fill"
+        case .turnFocus: return "arrow.turn.up.right"
+        case .compassOffroad: return "safari.fill"
+        case .telemetryRadar: return "speedometer"
+        }
+    }
+
+    var next: DashDisplayMode {
+        let all = Self.allCases
+        guard let idx = all.firstIndex(of: self) else { return .map3D }
+        return all[(idx + 1) % all.count]
+    }
+
+    var previous: DashDisplayMode {
+        let all = Self.allCases
+        guard let idx = all.firstIndex(of: self) else { return .map3D }
+        return all[(idx - 1 + all.count) % all.count]
+    }
+}
+
+enum DashJoystickEvent: String, Sendable {
+    case up
+    case down
+    case left
+    case right
+    case click
+    case longRight
+}
+
+enum TripperConnectionState: Equatable, Sendable {
+    case disconnected
+    case searchingWiFi
+    case handshaking
+    case connected
+    case projecting
+    case error(String)
+
+    var displayText: String {
+        switch self {
+        case .disconnected: return "Desconectado"
+        case .searchingWiFi: return "Buscando Wi-Fi RE…"
+        case .handshaking: return "Handshake K1G…"
+        case .connected: return "Conectado"
+        case .projecting: return "Proyectando en TFT"
+        case .error(let msg): return "Error: \(msg)"
+        }
+    }
+
+    var isActive: Bool {
+        switch self {
+        case .connected, .projecting: return true
+        default: return false
+        }
+    }
+
+    var badgeColor: Color {
+        switch self {
+        case .projecting: return HimaTheme.safeGreen
+        case .connected: return HimaTheme.routeCyan
+        case .searchingWiFi, .handshaking: return HimaTheme.amber
+        case .error: return HimaTheme.alertRed
+        case .disconnected: return HimaTheme.textSecondary
+        }
+    }
+}
+
+struct NavigationDisplayState: Sendable {
+    var isNavigating: Bool = false
+    var destinationName: String = ""
+    var currentInstruction: String = ""
+    var maneuver: ManeuverType = .straight
+    var distanceToNextTurnMeters: Double = 0
+    var remainingDistanceMeters: Double = 0
+    var remainingTimeSeconds: TimeInterval = 0
+    var currentStreetName: String = ""
+    var speedLimitKmh: Int? = nil
+    var speedKmh: Double = 0
+    var courseDegrees: Double = 0
+    var altitudeMeters: Double = 0
+    var latitude: Double = 0
+    var longitude: Double = 0
+    var isRecording: Bool = false
+    var recordedDistanceMeters: Double = 0
+    var recordedDurationSeconds: TimeInterval = 0
+    var activeRadarAlert: ActiveRadarAlert? = nil
+    var nearestRadarDistanceMeters: Double? = nil
+    var displayMode: DashDisplayMode = .map3D
+    var mapZoomSpanLevel: Int = 1 // 0 close, 1 medium, 2 wide
+}
