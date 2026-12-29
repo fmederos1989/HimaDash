@@ -59,6 +59,21 @@ struct TripperDashView: View {
                                             .frame(width: 284, height: 154)
                                             .background(Color.black)
                                         }
+
+                                        // Continuous upper-semicircle speed rim arc (Green = OK, Red = Overspeed)
+                                        Circle()
+                                            .stroke(
+                                                isOverspeeding ? HimaTheme.alertRed : HimaTheme.safeGreen,
+                                                lineWidth: isOverspeeding ? 7 : 4.5
+                                            )
+                                            .frame(width: 280, height: 280)
+                                            .shadow(
+                                                color: (isOverspeeding ? HimaTheme.alertRed : HimaTheme.safeGreen).opacity(0.8),
+                                                radius: isOverspeeding ? 6 : 3
+                                            )
+                                            .frame(width: 284, height: 154, alignment: .top)
+                                            .clipped()
+                                            .allowsHitTesting(false)
                                     }
                                     .frame(width: 284, height: 154)
 
@@ -203,6 +218,10 @@ struct TripperDashView: View {
                 TripperProtocolSettingsView()
             }
         }
+    }
+
+    private var isOverspeeding: Bool {
+        appState.radarEngine.activeAlert?.isOverspeeding == true
     }
 
     private var simulatedGearAndRPM: (gear: String, rpmFraction: Double) {

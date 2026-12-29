@@ -54,16 +54,29 @@ final class TripperDashRenderer {
                 drawTelemetryRadarMode(ctx: ctx, rect: rect, center: center, radius: radius, state: state)
             }
 
+            // Continuous Upper-Semicircle Speed Rim Arc (Green = OK, Pulsing Red = Overspeed)
+            if w > h {
+                let isOver = state.activeRadarAlert?.isOverspeeding == true
+                let rimColor: UIColor = isOver ? (pulsePhase ? HimaTheme.uiAlertRed : UIColor(hex: "#FF6B6B")) : HimaTheme.uiSafeGreen
+                let rimWidth: CGFloat = isOver ? 13 : 8
+                ctx.setStrokeColor(rimColor.cgColor)
+                ctx.setLineWidth(rimWidth)
+                ctx.setLineCap(.round)
+                // Upper semicircle centered on the 4" TFT circle
+                let arcCenter = CGPoint(x: rect.width * 0.5, y: rect.height)
+                let arcRadius = min(rect.width * 0.5, rect.height) - rimWidth * 0.5 - 2
+                ctx.addArc(center: arcCenter, radius: arcRadius, startAngle: .pi, endAngle: 0, clockwise: false)
+                ctx.strokePath()
+            }
+
             // Active Radar Alert Ring & Pill overlay (Waze-style high visibility!)
             if let alert = state.activeRadarAlert {
                 drawRadarOverride(ctx: ctx, rect: rect, center: center, radius: radius, alert: alert, pulse: pulsePhase)
-            } else {
-                // Subtle outer Himalayan gold bezel accent
-                ctx.setStrokeColor(HimaTheme.uiAmber.withAlphaComponent(0.35).cgColor)
-                ctx.setLineWidth(3)
-                if w == h {
-                    ctx.strokeEllipse(in: CGRect(x: center.x - radius + 2, y: center.y - radius + 2, width: radius * 2 - 4, height: radius * 2 - 4))
-                }
+            } else if w == h {
+                // Subtle outer green speed-OK rim on round mode
+                ctx.setStrokeColor(HimaTheme.uiSafeGreen.withAlphaComponent(0.75).cgColor)
+                ctx.setLineWidth(5)
+                ctx.strokeEllipse(in: CGRect(x: center.x - radius + 3, y: center.y - radius + 3, width: radius * 2 - 6, height: radius * 2 - 6))
             }
 
             // Tiny REC dot in top-right safe area
@@ -312,13 +325,11 @@ final class TripperDashRenderer {
             ringColor = HimaTheme.uiAmber
         }
 
-        // High-contrast outer alert ring
-        ctx.setStrokeColor(ringColor.cgColor)
-        ctx.setLineWidth(alert.isOverspeeding ? 14 : 9)
+        // High-contrast outer alert ring (round mode only; 526x300 uses the upper-semicircle green/red speed rim)
         if rect.width == rect.height {
+            ctx.setStrokeColor(ringColor.cgColor)
+            ctx.setLineWidth(alert.isOverspeeding ? 14 : 9)
             ctx.strokeEllipse(in: CGRect(x: center.x - radius + 7, y: center.y - radius + 7, width: radius * 2 - 14, height: radius * 2 - 14))
-        } else {
-            ctx.stroke(rect.insetBy(dx: 6, dy: 6))
         }
 
         // Minimalist right-docked radar badge in 526x300 split-screen (symmetrical with left turn badge!)
