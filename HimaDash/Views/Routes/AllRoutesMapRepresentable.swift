@@ -26,7 +26,13 @@ struct AllRoutesMapRepresentable: UIViewRepresentable {
         map.showsUserLocation = true
 
         let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleTap(_:)))
+        tap.numberOfTapsRequired = 1
         tap.cancelsTouchesInView = false
+        for recognizer in map.gestureRecognizers ?? [] {
+            if let existingTap = recognizer as? UITapGestureRecognizer, existingTap.numberOfTapsRequired >= 2 {
+                tap.require(toFail: existingTap)
+            }
+        }
         map.addGestureRecognizer(tap)
 
         // Default Uruguay region if no routes yet
@@ -41,10 +47,11 @@ struct AllRoutesMapRepresentable: UIViewRepresentable {
 
     func updateUIView(_ map: MKMapView, context: Context) {
         context.coordinator.parent = self
-        let signature = routes.map { "\($0.id.uuidString):\($0.colorHex)" }.joined(separator: "|") + "#\(selectedRouteID?.uuidString ?? "none")"
+        let routesSignature = routes.map { "\($0.id.uuidString):\($0.colorHex)" }.joined(separator: "|")
 
-        if context.coordinator.lastSignature != signature {
-            context.coordinator.lastSignature = signature
+        if context.coordinator.lastRoutesSignature != routesSignature {
+            context.coordinator.lastRoutesSignature = routesSignature
+            context.coordinator.lastSelectedRouteID = selectedRouteID
             map.removeOverlays(map.overlays)
 
             var unionRect = MKMapRect.null
@@ -64,17 +71,38 @@ struct AllRoutesMapRepresentable: UIViewRepresentable {
             }
 
             context.coordinator.polylines = builtPolylines
-            // Draw unselected first, selected on top
-            for p in builtPolylines where !p.isSelected {
-                map.addOverlay(p, level: .aboveRoads)
-            }
-            for p in builtPolylines where p.isSelected {
-                map.addOverlay(p, level: .aboveRoads)
+            let ordered = builtPolylines.filter { !$0.isSelected } + builtPolylines.filter { $0.isSelected }
+            if !ordered.isEmpty {
+                map.addOverlays(ordered, level: .aboveRoads)
             }
 
             if !context.coordinator.didAutoFit && !unionRect.isNull {
                 context.coordinator.didAutoFit = true
                 map.setVisibleMapRect(unionRect, edgePadding: UIEdgeInsets(top: 60, left: 40, bottom: 160, right: 40), animated: false)
+            }
+        } else if context.coordinator.lastSelectedRouteID != selectedRouteID {
+            context.coordinator.lastSelectedRouteID = selectedRouteID
+            var selectedPoly: TaggedRoutePolyline?
+            for poly in context.coordinator.polylines {
+                poly.isSelected = (poly.routeID == selectedRouteID)
+                if poly.isSelected {
+                    selectedPoly = poly
+                }
+                if let renderer = map.renderer(for: poly) as? MKPolylineRenderer {
+                    let baseColor = UIColor(hex: poly.strokeColorHex)
+                    if poly.isSelected {
+                        renderer.strokeColor = baseColor
+                        renderer.lineWidth = 7.0
+                    } else {
+                        renderer.strokeColor = baseColor.withAlphaComponent(selectedRouteID == nil ? 0.85 : 0.45)
+                        renderer.lineWidth = 4.2
+                    }
+                    renderer.setNeedsDisplay()
+                }
+            }
+            if let selectedPoly {
+                map.removeOverlay(selectedPoly)
+                map.addOverlay(selectedPoly, level: .aboveRoads)
             }
         }
 
@@ -93,7 +121,8 @@ struct AllRoutesMapRepresentable: UIViewRepresentable {
     final class Coordinator: NSObject, MKMapViewDelegate {
         var parent: AllRoutesMapRepresentable
         var polylines: [TaggedRoutePolyline] = []
-        var lastSignature = ""
+        var lastRoutesSignature = ""
+        var lastSelectedRouteID: UUID? = nil
         var lastFitToken = 0
         var didAutoFit = false
 

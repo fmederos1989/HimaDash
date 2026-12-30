@@ -1,4 +1,5 @@
 import Foundation
+import Combine
 import Network
 import NetworkExtension
 import CoreLocation
@@ -108,6 +109,7 @@ final class TripperDashManager: ObservableObject {
     private var isTickingFrame: Bool = false
     private var shouldReconnectWhenWiFiReturns: Bool = false
     private var lifecycleObservers: [NSObjectProtocol] = []
+    private var audioCancellable: AnyCancellable?
 
     // Throughput counters
     private var framesInWindow = 0
@@ -115,6 +117,11 @@ final class TripperDashManager: ObservableObject {
     private var lastWindowTime = Date()
 
     init() {
+        audioCancellable = keepAliveAudio.$isRunning
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] running in
+                self?.isBackgroundKeepAliveActive = running
+            }
         startLifecycleObservers()
         startWiFiMonitor()
         refreshWiFiStatus()
@@ -712,24 +719,14 @@ final class TripperDashManager: ObservableObject {
         let usingLiveSnapshot: Bool
         if displayMode == .map3D {
             if isAppInBackground || UIApplication.shared.applicationState != .active {
-                let zoom: Int
-                switch mapZoomSpanLevel {
-                case 0: zoom = 16
-                case 2: zoom = 14
-                case 3: zoom = 13
-                default: zoom = 15
-                }
-                let coord = CLLocationCoordinate2D(latitude: state.latitude, longitude: state.longitude)
-                mapSnap = tileMapRenderer.renderMapFrame(
-                    size: config.resolutionPreset.pixelSize,
-                    center: coord,
-                    courseDegrees: state.courseDegrees,
-                    zoom: zoom
-                )
+                mapSnap = renderCPUTileMap(state: state)
                 usingLiveSnapshot = false
+            } else if let live = mapSnapshotProvider?() {
+                mapSnap = live
+                usingLiveSnapshot = true
             } else {
-                mapSnap = mapSnapshotProvider?()
-                usingLiveSnapshot = (mapSnap != nil)
+                mapSnap = renderCPUTileMap(state: state)
+                usingLiveSnapshot = false
             }
         } else {
             mapSnap = nil
@@ -747,6 +744,23 @@ final class TripperDashManager: ObservableObject {
         if shouldEncode, let pixelBuffer {
             encoder?.encode(pixelBuffer: pixelBuffer)
         }
+    }
+
+    private func renderCPUTileMap(state: NavigationDisplayState) -> UIImage {
+        let zoom: Int
+        switch mapZoomSpanLevel {
+        case 0: zoom = 16
+        case 2: zoom = 14
+        case 3: zoom = 13
+        default: zoom = 15
+        }
+        let coord = CLLocationCoordinate2D(latitude: state.latitude, longitude: state.longitude)
+        return tileMapRenderer.renderMapFrame(
+            size: config.resolutionPreset.pixelSize,
+            center: coord,
+            courseDegrees: state.courseDegrees,
+            zoom: zoom
+        )
     }
 
     private func sendKeepAliveAndMetadata() {

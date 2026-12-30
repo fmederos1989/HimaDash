@@ -90,7 +90,10 @@ enum RoadSpeedLimitMatcher {
         return best
     }
 
-    static func effectiveLimit(roadLimit: Int?, radarLimit: Int?) -> Int? {
+    static func effectiveLimit(roadLimit: Int?, radarLimit: Int?, isRoadLimitEstimated: Bool = false) -> Int? {
+        if isRoadLimitEstimated, let c = radarLimit {
+            return c
+        }
         switch (roadLimit, radarLimit) {
         case let (r?, c?): return min(r, c)
         case let (r?, nil): return r
@@ -114,10 +117,13 @@ final class RoadSpeedLimitService: ObservableObject {
     @Published var isFetchingOSM: Bool = false
 
     private static let fallbackPrefKey = "com.himadash.roadSpeed.uruguayUrbanFallback"
+    private static let maxCachedSegments = 2500
 
     private var segmentsByID: [String: RoadSpeedSegment] = [:]
+    private var osmInsertionOrder: [String] = []
     private var tileFetchedAt: [String: Date] = [:]
     private var tileFailedAt: [String: Date] = [:]
+    private var inFlightTileKeys: Set<String> = []
     private let tileSizeDegrees: Double = 0.04
     private let tileTTLSeconds: TimeInterval = 20 * 60
     private let tileFailureBackoffSeconds: TimeInterval = 60
@@ -175,15 +181,20 @@ final class RoadSpeedLimitService: ObservableObject {
         }
     }
 
-    private func tileKey(for coord: CLLocationCoordinate2D) -> String {
+    private func tileInfo(for coord: CLLocationCoordinate2D) -> (key: String, center: CLLocationCoordinate2D) {
         let tx = Int(floor(coord.latitude / tileSizeDegrees))
         let ty = Int(floor(coord.longitude / tileSizeDegrees))
-        return "\(tx)_\(ty)"
+        let center = CLLocationCoordinate2D(
+            latitude: (Double(tx) + 0.5) * tileSizeDegrees,
+            longitude: (Double(ty) + 0.5) * tileSizeDegrees
+        )
+        return ("\(tx)_\(ty)", center)
     }
 
     private func maybeFetchTile(around coord: CLLocationCoordinate2D) {
-        guard !isFetchingOSM else { return }
-        let key = tileKey(for: coord)
+        let info = tileInfo(for: coord)
+        let key = info.key
+        guard !inFlightTileKeys.contains(key) else { return }
         let now = Date()
         if let last = tileFetchedAt[key], now.timeIntervalSince(last) < tileTTLSeconds {
             return
@@ -191,8 +202,14 @@ final class RoadSpeedLimitService: ObservableObject {
         if let failed = tileFailedAt[key], now.timeIntervalSince(failed) < tileFailureBackoffSeconds {
             return
         }
+        inFlightTileKeys.insert(key)
+        isFetchingOSM = !inFlightTileKeys.isEmpty
         Task {
-            let ok = await fetchWaysWithMaxSpeed(around: coord)
+            defer {
+                inFlightTileKeys.remove(key)
+                isFetchingOSM = !inFlightTileKeys.isEmpty
+            }
+            let ok = await fetchWaysWithMaxSpeed(around: info.center)
             if ok {
                 tileFetchedAt[key] = Date()
                 tileFailedAt.removeValue(forKey: key)
@@ -204,9 +221,6 @@ final class RoadSpeedLimitService: ObservableObject {
 
     @discardableResult
     func fetchWaysWithMaxSpeed(around center: CLLocationCoordinate2D) async -> Bool {
-        isFetchingOSM = true
-        defer { isFetchingOSM = false }
-
         let half = tileSizeDegrees * 0.65
         let south = max(-85.0, center.latitude - half)
         let north = min(85.0, center.latitude + half)
@@ -245,7 +259,18 @@ final class RoadSpeedLimitService: ObservableObject {
                     let id = "osm-way-\(way.id)"
                     let coords = geom.map { CoordinatePoint(lat: $0.lat, lon: $0.lon) }
                     let name = tags["name"] ?? tags["ref"] ?? "Calle"
+                    if segmentsByID[id] == nil {
+                        osmInsertionOrder.append(id)
+                    }
                     segmentsByID[id] = RoadSpeedSegment(id: id, name: name, speedLimitKmh: limit, coords: coords, isFromOSM: true)
+                }
+                if segmentsByID.count > Self.maxCachedSegments {
+                    let overflow = segmentsByID.count - Self.maxCachedSegments
+                    let toEvict = min(overflow, osmInsertionOrder.count)
+                    for i in 0..<toEvict {
+                        segmentsByID.removeValue(forKey: osmInsertionOrder[i])
+                    }
+                    osmInsertionOrder.removeFirst(toEvict)
                 }
                 cachedSegmentsCount = segmentsByID.count
                 return true

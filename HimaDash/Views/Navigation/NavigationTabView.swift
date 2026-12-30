@@ -34,6 +34,7 @@ struct NavigationTabView: View {
                 cameras: cameras,
                 liveTrail: appState.recorder.livePoints,
                 mapZoomSpanLevel: appState.tripperManager.mapZoomSpanLevel,
+                shouldCaptureSnapshots: appState.tripperManager.connectionState == .projecting || appState.tripperManager.isSimulatorPreviewActive,
                 captureFPS: appState.tripperManager.config.targetFPS,
                 captureSize: appState.tripperManager.config.resolutionPreset.pixelSize,
                 recenterToken: recenterToken,
@@ -92,7 +93,7 @@ struct NavigationTabView: View {
                         Image(systemName: "moon.fill")
                             .font(.caption.bold())
                             .foregroundStyle(HimaTheme.amber)
-                            .padding(7)
+                            .frame(minWidth: 44, minHeight: 44)
                             .background(Color.black.opacity(0.68))
                             .clipShape(Circle())
                     }
@@ -105,7 +106,7 @@ struct NavigationTabView: View {
                         Image(systemName: "paperplane.fill")
                             .font(.caption.bold())
                             .foregroundStyle(HimaTheme.routeCyan)
-                            .padding(7)
+                            .frame(minWidth: 44, minHeight: 44)
                             .background(Color.black.opacity(0.68))
                             .clipShape(Circle())
                     }
@@ -136,7 +137,9 @@ struct NavigationTabView: View {
                 Spacer()
 
                 // Bottom area: either RoutePreviewSheet card or Riding Controls HUD
-                if !appState.navigationEngine.isNavigating && !appState.navigationEngine.routeOptions.isEmpty {
+                if !appState.navigationEngine.isNavigating &&
+                    (!appState.navigationEngine.routeOptions.isEmpty ||
+                     (appState.navigationEngine.isSearchingRoutes && appState.navigationEngine.destinationCoordinate != nil)) {
                     routeOptionsCard
                         .padding(.horizontal, 12)
                         .padding(.bottom, 10)
@@ -162,14 +165,13 @@ struct NavigationTabView: View {
         }
         .alert("Guardar ruta recorrida", isPresented: $showSaveRouteAlert) {
             TextField("Nombre (ej: Vuelta a Tigre)", text: $pendingRouteName)
+            Button("Cancelar", role: .cancel) {}
             Button("Descartar", role: .destructive) {
                 appState.recorder.discardRecording()
                 appState.showToast("Grabación descartada")
             }
             Button("Guardar") {
-                let recordedKm = appState.recorder.distanceMeters / 1000.0
                 if let saved = appState.recorder.finishAndSave(name: pendingRouteName, terrain: pendingTerrain) {
-                    appState.motorcycleOdometerKm += recordedKm
                     appState.showToast("Ruta '\(saved.name)' guardada")
                 }
                 pendingRouteName = ""
@@ -342,6 +344,17 @@ struct NavigationTabView: View {
                 }
             }
 
+            if appState.navigationEngine.routeOptions.isEmpty && appState.navigationEngine.isSearchingRoutes {
+                HStack(spacing: 10) {
+                    ProgressView().tint(HimaTheme.amber)
+                    Text("Recalculando opciones…")
+                        .font(.subheadline)
+                        .foregroundStyle(HimaTheme.textSecondary)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 14)
+            }
+
             ForEach(appState.navigationEngine.routeOptions) { opt in
                 let isSelected = (opt.id == appState.navigationEngine.selectedOptionID)
                 Button {
@@ -462,8 +475,13 @@ struct NavigationTabView: View {
                     Label("Simular", systemImage: "play.fill")
                 }
                 .buttonStyle(GloveButtonStyle(background: HimaTheme.bgElevated, foreground: HimaTheme.routeCyan))
+                .disabled(appState.navigationEngine.selectedOption == nil)
 
                 Button {
+                    appState.locationEngine.stopSimulation()
+                    if let chosen = appState.navigationEngine.selectedOption {
+                        appState.roadSpeedService.prefetch(around: chosen.coordinates)
+                    }
                     appState.navigationEngine.startNavigation()
                     appState.locationEngine.setBackgroundTrackingEnabled(true)
                     if !appState.recorder.isRecording {
@@ -474,6 +492,7 @@ struct NavigationTabView: View {
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(GloveButtonStyle(background: HimaTheme.amber, foreground: .black))
+                .disabled(appState.navigationEngine.selectedOption == nil)
             }
         }
         .padding(14)
@@ -616,7 +635,7 @@ struct NavigationTabView: View {
             }
 
             // Glove-friendly Mini Music Controls Bar
-            HStack(spacing: 12) {
+            HStack(spacing: 6) {
                 Image(systemName: "music.note")
                     .foregroundStyle(HimaTheme.amber)
                 Text(appState.musicService.currentTitle)
@@ -625,18 +644,24 @@ struct NavigationTabView: View {
                     .lineLimit(1)
                 Spacer()
                 Button { appState.musicService.skipPrevious() } label: {
-                    Image(systemName: "backward.fill").foregroundStyle(.white)
+                    Image(systemName: "backward.fill")
+                        .foregroundStyle(.white)
+                        .frame(minWidth: 44, minHeight: 44)
                 }
                 Button { appState.musicService.togglePlayPause() } label: {
                     Image(systemName: appState.musicService.isPlaying ? "pause.fill" : "play.fill")
                         .foregroundStyle(HimaTheme.amber)
+                        .frame(minWidth: 44, minHeight: 44)
                 }
                 Button { appState.musicService.skipNext() } label: {
-                    Image(systemName: "forward.fill").foregroundStyle(.white)
+                    Image(systemName: "forward.fill")
+                        .foregroundStyle(.white)
+                        .frame(minWidth: 44, minHeight: 44)
                 }
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 8)
+            .padding(.leading, 14)
+            .padding(.trailing, 4)
+            .padding(.vertical, 2)
             .himaCard(cornerRadius: 16)
 
             // Active Navigation Bottom ETA Strip

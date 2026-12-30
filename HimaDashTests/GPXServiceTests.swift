@@ -111,4 +111,53 @@ final class GPXServiceTests: XCTestCase {
         XCTAssertEqual(summary.estimatedRangeKm, 425.0, accuracy: 1.0)
         XCTAssertEqual(summary.costPerKm, (392.5 + 706.5) / 350.0, accuracy: 0.05)
     }
+
+    func testIGOCSVDirTypeZeroProducesNilDirection() {
+        let bomCSV = "\u{FEFF}X,Y,TYPE,SPEED,DIRTYPE,DIRECTION,NAME\n-56.1645,-34.9011,1,60,0,0,Radar Omni\n-56.1600,-34.9000,1,75,1,90,Radar Este"
+        let parsed = GPXService.parseCSVRadars(text: bomCSV)
+        XCTAssertEqual(parsed.count, 2)
+        XCTAssertNil(parsed[0].directionDegrees)
+        XCTAssertEqual(parsed[0].speedLimitKmh, 60)
+        XCTAssertEqual(parsed[1].directionDegrees, 90)
+        XCTAssertEqual(parsed[1].speedLimitKmh, 75)
+    }
+
+    func testDuplicateDetectionPreservesOppositeDirectionAndDifferentKind() {
+        let existingNorth = SpeedCamera(
+            name: "Radar Norte",
+            kind: .fixedRadar,
+            source: .samplePack,
+            latitude: -34.90000,
+            longitude: -56.16000,
+            speedLimitKmh: 60,
+            directionDegrees: 0
+        )
+        // ~10m north with opposite direction (180°) -> NOT duplicate
+        XCTAssertFalse(GPXService.isDuplicate(
+            lat: -34.89991,
+            lon: -56.16000,
+            externalID: nil,
+            existing: [existingNorth],
+            kind: .fixedRadar,
+            directionDegrees: 180
+        ))
+        // ~10m north with different kind (.speedBump) -> NOT duplicate
+        XCTAssertFalse(GPXService.isDuplicate(
+            lat: -34.89991,
+            lon: -56.16000,
+            externalID: nil,
+            existing: [existingNorth],
+            kind: .speedBump,
+            directionDegrees: 0
+        ))
+        // ~10m north with same kind and direction -> IS duplicate
+        XCTAssertTrue(GPXService.isDuplicate(
+            lat: -34.89991,
+            lon: -56.16000,
+            externalID: nil,
+            existing: [existingNorth],
+            kind: .fixedRadar,
+            directionDegrees: 10
+        ))
+    }
 }

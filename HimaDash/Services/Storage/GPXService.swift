@@ -86,7 +86,8 @@ enum GPXService {
     // MARK: - Import CSV Radars (Garmin POI / iGO Speedcam / Generic)
 
     static func parseCSVRadars(text: String, source: CameraSource = .importedCSV) -> [ImportedCameraDTO] {
-        let lines = text.components(separatedBy: .newlines)
+        let cleanedText = text.hasPrefix("\u{FEFF}") ? String(text.dropFirst()) : text
+        let lines = cleanedText.components(separatedBy: .newlines)
         var results: [ImportedCameraDTO] = []
 
         var headerColumns: [String]?
@@ -111,6 +112,7 @@ enum GPXService {
                let lon = Double(cols[xIdx]), let lat = Double(cols[yIdx]),
                isValidCoordinate(lat: lat, lon: lon) {
                 let speedIdx = header.firstIndex(where: { $0.contains("speed") || $0.contains("max") || $0.contains("vel") })
+                let dirTypeIdx = header.firstIndex(where: { $0.contains("dirtype") || $0 == "dir_type" })
                 let dirIdx = header.firstIndex(where: { $0.contains("dir") && !$0.contains("type") })
                 let nameIdx = header.firstIndex(where: { $0.contains("name") || $0.contains("nombre") || $0.contains("desc") })
 
@@ -122,7 +124,21 @@ enum GPXService {
                     return extractSpeedLimit(from: raw)
                 }
                 let speedLimit = explicitSpeed ?? extractSpeedLimit(from: nameText)
-                let direction = dirIdx.flatMap { $0 < cols.count ? Double(cols[$0]) : nil }
+                let isOmnidirectional = dirTypeIdx.flatMap { idx -> Bool? in
+                    guard idx < cols.count else { return nil }
+                    return cols[idx].trimmingCharacters(in: .whitespaces) == "0"
+                } ?? false
+                let direction: Double?
+                if isOmnidirectional {
+                    direction = nil
+                } else {
+                    direction = dirIdx.flatMap { idx -> Double? in
+                        guard idx < cols.count,
+                              let d = Double(cols[idx].trimmingCharacters(in: .whitespaces)),
+                              d.isFinite, (0...360).contains(d) else { return nil }
+                        return d.truncatingRemainder(dividingBy: 360.0)
+                    }
+                }
                 let kind = classifyCameraKind(from: nameText)
 
                 results.append(ImportedCameraDTO(
@@ -188,7 +204,7 @@ enum GPXService {
     }
 
     static func isValidCoordinate(lat: Double, lon: Double) -> Bool {
-        (-90.0...90.0).contains(lat) && (-180.0...180.0).contains(lon) && !(lat == 0 && lon == 0)
+        lat.isFinite && lon.isFinite && (-90.0...90.0).contains(lat) && (-180.0...180.0).contains(lon) && !(lat == 0 && lon == 0)
     }
 
     static func extractSpeedLimit(from text: String) -> Int? {
@@ -241,7 +257,9 @@ enum GPXService {
         lon: Double,
         externalID: String?,
         existing: [SpeedCamera],
-        thresholdMeters: Double = 40.0
+        thresholdMeters: Double = 40.0,
+        kind: CameraKind? = nil,
+        directionDegrees: Double? = nil
     ) -> Bool {
         for cam in existing {
             if let ext = externalID, let existingExt = cam.externalID, ext == existingExt {
@@ -249,6 +267,13 @@ enum GPXService {
             }
             let d = GeoMath.haversineDistance(lat1: lat, lon1: lon, lat2: cam.latitude, lon2: cam.longitude)
             if d < thresholdMeters {
+                if let kind, cam.kind != kind {
+                    continue
+                }
+                if let d1 = directionDegrees, let d2 = cam.directionDegrees,
+                   GeoMath.angularDifference(d1, d2) > 60.0 {
+                    continue
+                }
                 return true
             }
         }
@@ -257,15 +282,17 @@ enum GPXService {
 
     private static func detectCSVSeparator(_ line: String) -> Character {
         var inQuotes = false
+        var commaCount = 0
+        var semicolonCount = 0
         for char in line {
             if char == "\"" {
                 inQuotes.toggle()
             } else if !inQuotes {
-                if char == ";" { return ";" }
-                if char == "," { return "," }
+                if char == ";" { semicolonCount += 1 }
+                else if char == "," { commaCount += 1 }
             }
         }
-        return ","
+        return semicolonCount > commaCount ? ";" : ","
     }
 
     private static func splitCSVLine(_ line: String, separator: Character) -> [String] {

@@ -190,7 +190,9 @@ enum GarageStats {
     }
 
     static func computeFuelSummary(entries: [FuelLogEntry]) -> FuelSummary {
-        let sorted = entries.sorted { $0.odometerKm < $1.odometerKm }
+        let sorted = entries.sorted {
+            $0.odometerKm == $1.odometerKm ? $0.date < $1.date : $0.odometerKm < $1.odometerKm
+        }
         var lastFullOdo: Double?
         var pendingLiters = 0.0
         var pendingCost = 0.0
@@ -234,7 +236,9 @@ enum GarageStats {
 
     static func kmPerLiter(for entry: FuelLogEntry, in entries: [FuelLogEntry]) -> Double? {
         guard entry.isFullTank, entry.liters > 0 else { return nil }
-        let sorted = entries.sorted { $0.odometerKm < $1.odometerKm }
+        let sorted = entries.sorted {
+            $0.odometerKm == $1.odometerKm ? $0.date < $1.date : $0.odometerKm < $1.odometerKm
+        }
         guard let idx = sorted.firstIndex(where: { $0.id == entry.id }), idx > 0 else { return nil }
 
         var accumulatedLiters = entry.liters

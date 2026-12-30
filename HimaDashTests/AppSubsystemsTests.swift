@@ -529,4 +529,32 @@ final class AppSubsystemsTests: XCTestCase {
             XCTAssertFalse(encodedValue.contains("://"), "Nested URL must be percent-encoded: \(encodedValue)")
         }
     }
+
+    func testAppUpdateServiceMatchesSideloadedBundleIDPrefix() {
+        let json = """
+        {
+          "name": "HimaDash Source",
+          "apps": [
+            {
+              "bundleIdentifier": "com.himadash.app",
+              "name": "HimaDash",
+              "versions": [
+                {
+                  "version": "1.0.26",
+                  "buildVersion": "26",
+                  "downloadURL": "https://github.com/fmederos1989/HimaDash/releases/download/v1.0.26/HimaDash-1.0.26.ipa"
+                }
+              ]
+            }
+          ]
+        }
+        """
+        let update = AppUpdateService.parseLatestRelease(
+            from: Data(json.utf8),
+            bundleID: "com.himadash.app.ABC1234567"
+        )
+        XCTAssertNotNil(update)
+        XCTAssertEqual(update?.version, "1.0.26")
+        XCTAssertEqual(update?.buildVersion, "26")
+    }
 }

@@ -267,9 +267,16 @@ enum GeoMath {
         return String(format: "%.0f km", km)
     }
 
+    private static let etaLock = NSLock()
+    private static let etaFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "HH:mm"
+        return formatter
+    }()
+
     static func formatDistanceCompact(_ meters: Double) -> String {
         if !meters.isFinite || meters < 0 { return "--" }
-        if meters < 1000 {
+        if meters < 950 {
             let rounded = Int((meters / 10.0).rounded() * 10.0)
             return "\(max(0, rounded))m"
         }
@@ -289,6 +296,7 @@ enum GeoMath {
     }
 
     static func formatChrono(_ seconds: TimeInterval) -> String {
+        guard seconds.isFinite, seconds >= 0 else { return "00:00" }
         let total = max(0, Int(seconds))
         let h = total / 3600
         let m = (total % 3600) / 60
@@ -300,9 +308,10 @@ enum GeoMath {
     }
 
     static func formatETA(remainingSeconds: TimeInterval, from date: Date = Date()) -> String {
+        guard remainingSeconds.isFinite else { return "--:--" }
         let arrival = date.addingTimeInterval(max(0, remainingSeconds))
-        let formatter = DateFormatter()
-        formatter.dateFormat = "HH:mm"
-        return formatter.string(from: arrival)
+        etaLock.lock()
+        defer { etaLock.unlock() }
+        return etaFormatter.string(from: arrival)
     }
 }

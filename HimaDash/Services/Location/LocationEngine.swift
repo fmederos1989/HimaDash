@@ -16,6 +16,7 @@ final class LocationEngine: NSObject, ObservableObject, CLLocationManagerDelegat
 
     private let manager = CLLocationManager()
     private var isBackgroundEnabled = false
+    private var lastRealLocation: CLLocation?
 
     // Simulation state
     private var simPoints: [CLLocationCoordinate2D] = []
@@ -81,7 +82,9 @@ final class LocationEngine: NSObject, ObservableObject, CLLocationManagerDelegat
     }
 
     nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
-        guard let location = locations.last else { return }
+        guard let location = locations.last(where: {
+            $0.horizontalAccuracy >= 0 && abs($0.timestamp.timeIntervalSinceNow) <= 15.0
+        }) else { return }
         Task { @MainActor in
             guard !self.isSimulating else { return }
             self.applyLocation(location)
@@ -102,12 +105,31 @@ final class LocationEngine: NSObject, ObservableObject, CLLocationManagerDelegat
     private func applyLocation(_ location: CLLocation) {
         currentLocation = location
         horizontalAccuracy = location.horizontalAccuracy
-        altitudeMeters = location.altitude
-
-        if location.speed >= 0 {
-            speedKmh = max(0, location.speed * 3.6)
+        if location.verticalAccuracy >= 0 && location.altitude.isFinite {
+            altitudeMeters = location.altitude
         }
-        if location.course >= 0 && speedKmh >= 5.0 && (location.courseAccuracy < 0 || location.courseAccuracy <= 45.0) {
+
+        if location.speed >= 0 && location.speed.isFinite {
+            speedKmh = max(0, location.speed * 3.6)
+        } else if !isSimulating {
+            if let prev = lastRealLocation,
+               location.horizontalAccuracy <= 25.0,
+               prev.horizontalAccuracy <= 25.0 {
+                let dt = location.timestamp.timeIntervalSince(prev.timestamp)
+                if dt >= 0.5 && dt <= 5.0 {
+                    let derived = (location.distance(from: prev) / dt) * 3.6
+                    speedKmh = derived.isFinite ? max(0, min(250.0, derived)) : 0
+                } else {
+                    speedKmh = 0
+                }
+            } else {
+                speedKmh = 0
+            }
+        }
+        if !isSimulating {
+            lastRealLocation = location
+        }
+        if location.course >= 0 && location.course.isFinite && speedKmh >= 5.0 && (location.courseAccuracy < 0 || location.courseAccuracy <= 45.0) {
             courseDegrees = location.course
         }
         onLocationUpdate?(location)
@@ -162,6 +184,7 @@ final class LocationEngine: NSObject, ObservableObject, CLLocationManagerDelegat
         simTimer?.invalidate()
         simTimer = nil
         isSimulating = false
+        speedKmh = 0
         simPoints.removeAll()
         simIndex = 0
         simulationProgress = 0
@@ -169,14 +192,19 @@ final class LocationEngine: NSObject, ObservableObject, CLLocationManagerDelegat
 
     private func emitSimulatedTick() {
         guard isSimulating, !simPoints.isEmpty else { return }
-        if simIndex >= simPoints.count - 1 {
+        if simIndex >= simPoints.count {
             stopSimulation()
             return
         }
 
         let current = simPoints[simIndex]
-        let next = simPoints[min(simPoints.count - 1, simIndex + 1)]
-        let bearing = GeoMath.bearingDegrees(from: current, to: next)
+        let bearing: Double
+        if simIndex == simPoints.count - 1 && simIndex > 0 {
+            bearing = GeoMath.bearingDegrees(from: simPoints[simIndex - 1], to: current)
+        } else {
+            let next = simPoints[min(simPoints.count - 1, simIndex + 1)]
+            bearing = GeoMath.bearingDegrees(from: current, to: next)
+        }
 
         // Subtle realistic speed variation around cruise speed
         let wave = sin(Double(simIndex) * 0.17) * 9.0

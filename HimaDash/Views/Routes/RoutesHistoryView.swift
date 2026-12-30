@@ -62,6 +62,9 @@ struct RoutesHistoryView: View {
                             ForEach(TerrainTag.allCases) { tag in
                                 filterPill(title: tag.displayName, isSelected: terrainFilter == tag, color: tag.color) {
                                     terrainFilter = (terrainFilter == tag) ? nil : tag
+                                    if let sel = selectedRouteID, !filteredRoutes.contains(where: { $0.id == sel }) {
+                                        selectedRouteID = nil
+                                    }
                                 }
                             }
                         }
@@ -96,9 +99,7 @@ struct RoutesHistoryView: View {
                     } else {
                         Button {
                             if appState.recorder.isRecording {
-                                let recordedKm = appState.recorder.distanceMeters / 1000.0
                                 if let saved = appState.recorder.finishAndSave() {
-                                    appState.motorcycleOdometerKm += recordedKm
                                     appState.showToast("Ruta '\(saved.name)' guardada")
                                 } else {
                                     appState.showToast("Recorrido muy corto (<15 m), no se guardó")
@@ -255,8 +256,8 @@ struct RoutesHistoryView: View {
                             .listRowBackground(HimaTheme.bgCard)
                         }
                         .onDelete { offsets in
-                            for idx in offsets {
-                                let deleted = filteredRoutes[idx]
+                            let toDelete = offsets.map { filteredRoutes[$0] }
+                            for deleted in toDelete {
                                 if selectedRouteID == deleted.id {
                                     selectedRouteID = nil
                                 }
@@ -273,8 +274,8 @@ struct RoutesHistoryView: View {
 
     private var activeRecordingBar: some View {
         HStack(spacing: 10) {
-            Circle().fill(HimaTheme.alertRed).frame(width: 10, height: 10)
-            Text("GRABANDO • \(GeoMath.formatDistanceCompact(appState.recorder.distanceMeters)) • \(GeoMath.formatChrono(appState.recorder.movingDurationSeconds))")
+            Circle().fill(appState.recorder.isPaused ? HimaTheme.amber : HimaTheme.alertRed).frame(width: 10, height: 10)
+            Text("\(appState.recorder.isPaused ? "PAUSADO" : "GRABANDO") • \(GeoMath.formatDistanceCompact(appState.recorder.distanceMeters)) • \(GeoMath.formatChrono(appState.recorder.movingDurationSeconds))")
                 .font(.caption.bold())
                 .foregroundStyle(.white)
             Spacer()
@@ -284,9 +285,7 @@ struct RoutesHistoryView: View {
             .font(.caption.bold())
             .foregroundStyle(HimaTheme.amber)
             Button("Guardar") {
-                let recordedKm = appState.recorder.distanceMeters / 1000.0
                 if let saved = appState.recorder.finishAndSave() {
-                    appState.motorcycleOdometerKm += recordedKm
                     appState.showToast("Ruta '\(saved.name)' guardada")
                 } else {
                     appState.showToast("Recorrido muy corto (<15 m), no se guardó")

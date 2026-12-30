@@ -19,6 +19,8 @@ final class RouteRecorderService: ObservableObject {
     @Published var elevationGainMeters: Double = 0
     @Published var lastSavedRouteName: String?
 
+    var onRouteSaved: ((RideRoute) -> Void)?
+
     private var lastAcceptedLocation: CLLocation?
     private var lastAltitudeForGain: Double?
     private var fastMovementStartedAt: Date?
@@ -104,9 +106,17 @@ final class RouteRecorderService: ObservableObject {
             elevationGainMeters: elevationGainMeters
         )
 
-        modelContext?.insert(route)
-        try? modelContext?.save()
+        if let ctx = modelContext {
+            ctx.insert(route)
+            do {
+                try ctx.save()
+            } catch {
+                ctx.delete(route)
+                return nil
+            }
+        }
         lastSavedRouteName = finalName
+        onRouteSaved?(route)
         resetMetrics()
         return route
     }
@@ -120,8 +130,25 @@ final class RouteRecorderService: ObservableObject {
     }
 
     func ingestLocation(_ location: CLLocation) {
-        let speedKmh = location.speed >= 0 ? location.speed * 3.6 : 0
-        guard location.horizontalAccuracy >= 0 && location.horizontalAccuracy <= 40.0 else { return }
+        guard location.coordinate.latitude.isFinite,
+              location.coordinate.longitude.isFinite,
+              location.horizontalAccuracy >= 0,
+              location.horizontalAccuracy <= 40.0 else { return }
+
+        var speedKmh: Double
+        if location.speed >= 0 && location.speed.isFinite {
+            speedKmh = location.speed * 3.6
+        } else if let prev = lastAcceptedLocation {
+            let dt = location.timestamp.timeIntervalSince(prev.timestamp)
+            if dt >= 0.4 {
+                let derived = (location.distance(from: prev) / dt) * 3.6
+                speedKmh = derived.isFinite ? max(0, min(250.0, derived)) : 0
+            } else {
+                speedKmh = 0
+            }
+        } else {
+            speedKmh = 0
+        }
 
         // Auto-record detection
         if !isRecording && autoRecordEnabled {
@@ -161,7 +188,7 @@ final class RouteRecorderService: ObservableObject {
         if let prev = lastAcceptedLocation {
             let deltaDist = location.distance(from: prev)
             let deltaTime = location.timestamp.timeIntervalSince(prev.timestamp)
-            guard deltaTime >= 0.4 else { return }
+            guard deltaTime >= 0.4, deltaDist.isFinite else { return }
 
             let impliedKmh = (deltaDist / deltaTime) * 3.6
             if impliedKmh > 260.0 { return } // Ignore impossible GPS jump
@@ -180,30 +207,32 @@ final class RouteRecorderService: ObservableObject {
             }
         }
 
-        if location.verticalAccuracy >= 0 && location.verticalAccuracy <= 30.0 {
+        let safeAltitude = location.altitude.isFinite ? location.altitude : 0
+        if location.verticalAccuracy >= 0 && location.verticalAccuracy <= 30.0 && location.altitude.isFinite {
             if let prevAlt = lastAltitudeForGain {
-                let gain = location.altitude - prevAlt
+                let gain = safeAltitude - prevAlt
                 if gain >= 3.0 && gain < 120.0 {
                     elevationGainMeters += gain
-                    lastAltitudeForGain = location.altitude
+                    lastAltitudeForGain = safeAltitude
                 } else if gain <= -3.0 {
-                    lastAltitudeForGain = location.altitude
+                    lastAltitudeForGain = safeAltitude
                 }
             } else {
-                lastAltitudeForGain = location.altitude
+                lastAltitudeForGain = safeAltitude
             }
         }
 
-        if speedKmh > maxSpeedKmh && speedKmh <= 250.0 {
+        if speedKmh.isFinite && speedKmh > maxSpeedKmh && speedKmh <= 250.0 {
             maxSpeedKmh = speedKmh
         }
 
+        let safeCourse = (location.course.isFinite && location.course >= 0) ? location.course : 0
         let point = TrackPoint(
             lat: location.coordinate.latitude,
             lon: location.coordinate.longitude,
-            altitude: location.altitude,
-            speedKmh: max(0, speedKmh),
-            course: max(0, location.course),
+            altitude: safeAltitude,
+            speedKmh: speedKmh.isFinite ? max(0, speedKmh) : 0,
+            course: safeCourse,
             horizontalAccuracy: location.horizontalAccuracy,
             timestamp: location.timestamp
         )

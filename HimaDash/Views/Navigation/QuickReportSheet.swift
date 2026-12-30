@@ -1,4 +1,5 @@
 import SwiftUI
+import CoreLocation
 
 struct QuickReportSheet: View {
     @EnvironmentObject private var appState: AppState
@@ -6,6 +7,9 @@ struct QuickReportSheet: View {
 
     @State private var selectedSpeed: Int? = 60
     @State private var customNote: String = ""
+    @State private var capturedCoord: CLLocationCoordinate2D?
+    @State private var capturedDir: Double?
+    @State private var didSubmit = false
 
     private let reportKinds: [CameraKind] = [
         .fixedRadar, .mobileRadar, .policeControl,
@@ -54,10 +58,14 @@ struct QuickReportSheet: View {
                         LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
                             ForEach(reportKinds) { kind in
                                 Button {
+                                    guard !didSubmit else { return }
+                                    didSubmit = true
                                     appState.addUserReport(
                                         kind: kind,
                                         speedLimitKmh: kind.isEnforcedSpeedAlert ? selectedSpeed : nil,
-                                        notes: customNote
+                                        notes: customNote.trimmingCharacters(in: .whitespacesAndNewlines),
+                                        coordinate: capturedCoord,
+                                        directionDegrees: capturedDir
                                     )
                                     dismiss()
                                 } label: {
@@ -76,6 +84,7 @@ struct QuickReportSheet: View {
                                     .frame(maxWidth: .infinity, minHeight: 120)
                                     .himaCard(cornerRadius: 18, strokeColor: kind.color.opacity(0.6))
                                 }
+                                .disabled(didSubmit)
                             }
                         }
 
@@ -94,6 +103,10 @@ struct QuickReportSheet: View {
                     Button("Cancelar") { dismiss() }
                         .foregroundStyle(HimaTheme.amber)
                 }
+            }
+            .onAppear {
+                capturedCoord = appState.locationEngine.currentLocation?.coordinate
+                capturedDir = appState.locationEngine.speedKmh >= 5 ? appState.locationEngine.courseDegrees : nil
             }
         }
     }

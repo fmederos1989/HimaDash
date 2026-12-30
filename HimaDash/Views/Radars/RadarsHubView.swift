@@ -14,6 +14,7 @@ struct RadarsHubView: View {
     @State private var showFileImporter = false
     @State private var showManualAddSheet = false
     @State private var statusBanner: String?
+    @State private var statusIsError = false
 
     private var filteredCameras: [SpeedCamera] {
         cameras.filter { cam in
@@ -88,7 +89,7 @@ struct RadarsHubView: View {
                         if let banner = statusBanner {
                             Text(banner)
                                 .font(.caption.bold())
-                                .foregroundStyle(HimaTheme.safeGreen)
+                                .foregroundStyle(statusIsError ? HimaTheme.alertRed : HimaTheme.safeGreen)
                                 .listRowBackground(HimaTheme.bgCard)
                         }
                     }
@@ -248,8 +249,9 @@ struct RadarsHubView: View {
                             .listRowBackground(HimaTheme.bgCard)
                         }
                         .onDelete { offsets in
-                            for idx in offsets {
-                                modelContext.delete(filteredCameras[idx])
+                            let toDelete = offsets.map { filteredCameras[$0] }
+                            for cam in toDelete {
+                                modelContext.delete(cam)
                             }
                             try? modelContext.save()
                             appState.refreshCameraCache()
@@ -293,13 +295,16 @@ struct RadarsHubView: View {
         let center = appState.locationEngine.currentLocation?.coordinate ?? CLLocationCoordinate2D(latitude: -34.9011, longitude: -56.1645)
         isFetchingOSM = true
         statusBanner = nil
+        statusIsError = false
         Task {
             do {
                 let dtos = try await appState.overpassService.fetchSpeedCameras(around: center, halfSpanDegrees: 0.55)
                 let res = appState.importCameras(dtos)
+                statusIsError = false
                 statusBanner = "OpenStreetMap: +\(res.added) radares nuevos (\(res.skipped) ya existían)."
                 appState.showToast("OSM: +\(res.added) radares")
             } catch {
+                statusIsError = true
                 statusBanner = error.localizedDescription
                 appState.showToast("Error consultando OSM")
             }
@@ -323,9 +328,11 @@ struct RadarsHubView: View {
                 parsed = GPXService.parseCSVRadars(text: text, source: .importedCSV)
             }
             let res = appState.importCameras(parsed)
+            statusIsError = false
             statusBanner = "Archivo importado: +\(res.added) radares nuevos (\(res.skipped) duplicados)."
             appState.showToast("+\(res.added) radares importados")
         } catch {
+            statusIsError = true
             statusBanner = "No se pudo leer el archivo: \(error.localizedDescription)"
         }
     }
@@ -371,10 +378,16 @@ private struct ManualCameraAddSheet: View {
     @State private var latText = ""
     @State private var lonText = ""
     @State private var notes = ""
+    @State private var validationError: String?
 
     var body: some View {
         NavigationStack {
             Form {
+                if let validationError {
+                    Text(validationError)
+                        .font(.caption.bold())
+                        .foregroundStyle(HimaTheme.alertRed)
+                }
                 TextField("Nombre (ej: Radar RN 40 km 120)", text: $name)
                 Picker("Tipo", selection: $kind) {
                     ForEach(CameraKind.allCases) { k in
@@ -399,17 +412,21 @@ private struct ManualCameraAddSheet: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Guardar") {
-                        let lat = Double(latText.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")) ?? 0
-                        let lon = Double(lonText.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")) ?? 0
-                        guard GPXService.isValidCoordinate(lat: lat, lon: lon) else {
-                            appState.showToast("Coordenadas inválidas")
+                        let latRaw = latText.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")
+                        let lonRaw = lonText.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")
+                        guard let lat = Double(latRaw),
+                              let lon = Double(lonRaw),
+                              lat.isFinite,
+                              lon.isFinite,
+                              GPXService.isValidCoordinate(lat: lat, lon: lon) else {
+                            validationError = "Ingresá coordenadas numéricas válidas."
                             return
                         }
                         let trimmedSpeed = speedLimitText.trimmingCharacters(in: .whitespaces)
                         var limit: Int? = nil
                         if !trimmedSpeed.isEmpty {
                             guard let parsed = Int(trimmedSpeed), (20...160).contains(parsed) else {
-                                appState.showToast("Velocidad inválida (20–160 km/h)")
+                                validationError = "Velocidad inválida (20–160 km/h)."
                                 return
                             }
                             limit = parsed
@@ -427,9 +444,12 @@ private struct ManualCameraAddSheet: View {
                             notes: notes.trimmingCharacters(in: .whitespacesAndNewlines)
                         )
                         let res = appState.importCameras([dto])
-                        appState.showToast(res.added > 0 ? "Radar agregado" : "Ya existe un radar cerca de esa ubicación")
                         if res.added > 0 {
+                            validationError = nil
+                            appState.showToast("Radar agregado")
                             dismiss()
+                        } else {
+                            validationError = "Ya existe un radar similar cerca de esa ubicación."
                         }
                     }
                     .foregroundStyle(HimaTheme.amber)

@@ -83,9 +83,16 @@ final class VoiceAlertService: ObservableObject {
         didSet { UserDefaults.standard.set(selectedVoiceIdentifier, forKey: Self.identifierStorageKey) }
     }
 
+    var shouldKeepAudioSessionActive: (() -> Bool)?
+
     private let synthesizer = AVSpeechSynthesizer()
+    private let speechDelegate = SpeechFinishDelegate()
     private var lastSpokenAt: Date = .distantPast
     private var lastSpokenMessage: String = ""
+    /// `speechVoices()` is expensive (it enumerates every installed asset); cache it and
+    /// invalidate only when iOS reports that the voice set changed.
+    private var cachedFemaleVoices: [AVSpeechSynthesisVoice]?
+    private var voicesObserver: NSObjectProtocol?
 
     init() {
         if UserDefaults.standard.object(forKey: Self.voiceEnabledKey) != nil {
@@ -106,6 +113,24 @@ final class VoiceAlertService: ObservableObject {
             self.voiceStyle = VoiceStyle(rawValue: savedStyleRaw) ?? .natural
         }
         self.selectedVoiceIdentifier = UserDefaults.standard.string(forKey: Self.identifierStorageKey) ?? ""
+
+        synthesizer.delegate = speechDelegate
+        speechDelegate.onFinish = { [weak self] in
+            Task { @MainActor in self?.restoreAudioSessionAfterSpeech() }
+        }
+        voicesObserver = NotificationCenter.default.addObserver(
+            forName: AVSpeechSynthesizer.availableVoicesDidChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in self?.cachedFemaleVoices = nil }
+        }
+    }
+
+    deinit {
+        if let voicesObserver {
+            NotificationCenter.default.removeObserver(voicesObserver)
+        }
     }
 
     var activeVoiceLabel: String {
@@ -119,6 +144,13 @@ final class VoiceAlertService: ObservableObject {
     }
 
     func availableFemaleSpanishVoices() -> [AVSpeechSynthesisVoice] {
+        if let cached = cachedFemaleVoices { return cached }
+        let sorted = Self.computeFemaleSpanishVoices()
+        cachedFemaleVoices = sorted
+        return sorted
+    }
+
+    private static func computeFemaleSpanishVoices() -> [AVSpeechSynthesisVoice] {
         let spanish = AVSpeechSynthesisVoice.speechVoices().filter { $0.language.hasPrefix("es") }
         let nonRobotic = spanish.filter { !Self.isRoboticVoice($0) }
         let basePool = nonRobotic.isEmpty ? spanish : nonRobotic
@@ -127,13 +159,7 @@ final class VoiceAlertService: ObservableObject {
             let lower = voice.name.lowercased()
             return !Self.excludedMaleNames.contains(where: { lower.contains($0) })
         }
-        let femaleHigh = nonMale.filter { $0.gender == .female && Self.qualityRank(for: $0) >= 2 }
-        let pool: [AVSpeechSynthesisVoice]
-        if !femaleHigh.isEmpty {
-            pool = nonMale
-        } else {
-            pool = nonMale.isEmpty ? basePool : nonMale
-        }
+        let pool = nonMale.isEmpty ? basePool : nonMale
 
         return pool.sorted { a, b in
             let qa = Self.qualityRank(for: a)
@@ -231,6 +257,20 @@ final class VoiceAlertService: ObservableObject {
         try? session.setActive(true, options: [])
     }
 
+    /// After the last utterance finishes, drop `.duckOthers` so the rider's music returns to
+    /// full volume. If the Tripper background keep-alive is active, keep the session active
+    /// under `.playback` + `.mixWithOthers`; otherwise deactivate with `.notifyOthersOnDeactivation`.
+    private func restoreAudioSessionAfterSpeech() {
+        guard !synthesizer.isSpeaking else { return }
+        let session = AVAudioSession.sharedInstance()
+        try? session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
+        if shouldKeepAudioSessionActive?() == true {
+            try? session.setActive(true, options: [])
+        } else {
+            try? session.setActive(false, options: [.notifyOthersOnDeactivation])
+        }
+    }
+
     func playRadarChime(urgent: Bool) {
         if isHapticsEnabled {
             let gen = UINotificationFeedbackGenerator()
@@ -245,12 +285,12 @@ final class VoiceAlertService: ObservableObject {
         var result = text
             .replacingOccurrences(of: "...", with: ", ")
             .replacingOccurrences(of: "…", with: ", ")
-            .replacingOccurrences(of: "Av. ", with: "Avenida ")
-            .replacingOccurrences(of: "Bv. ", with: "Bulevar ")
-            .replacingOccurrences(of: "Blvr. ", with: "Bulevar ")
-            .replacingOccurrences(of: "Gral. ", with: "General ")
-            .replacingOccurrences(of: "Dr. ", with: "Doctor ")
-            .replacingOccurrences(of: "km/h", with: "kilómetros por hora")
+            .replacingOccurrences(of: "Av. ", with: "Avenida ", options: .caseInsensitive)
+            .replacingOccurrences(of: "Bv. ", with: "Bulevar ", options: .caseInsensitive)
+            .replacingOccurrences(of: "Blvr. ", with: "Bulevar ", options: .caseInsensitive)
+            .replacingOccurrences(of: "Gral. ", with: "General ", options: .caseInsensitive)
+            .replacingOccurrences(of: "Dr. ", with: "Doctor ", options: .caseInsensitive)
+            .replacingOccurrences(of: "km/h", with: "kilómetros por hora", options: .caseInsensitive)
 
         // Convert decimal dots before "kilómetros" (e.g. "1.5 kilómetros" -> "1 coma 5 kilómetros")
         if let regex = try? NSRegularExpression(pattern: #"(\d+)\.(\d+)\s+kilómetros"#) {
@@ -290,18 +330,21 @@ final class VoiceAlertService: ObservableObject {
         return "\(formatted) kilómetros"
     }
 
-    func speak(_ text: String, force: Bool = false, minCooldown: TimeInterval = 4.0) {
-        guard isVoiceEnabled else { return }
+    /// Returns `true` when the utterance was actually queued (callers can use this to avoid
+    /// marking an alert as "announced" when it was dropped by the cooldown).
+    @discardableResult
+    func speak(_ text: String, force: Bool = false, minCooldown: TimeInterval = 4.0) -> Bool {
+        guard isVoiceEnabled else { return false }
         let trimmed = Self.normalizeTextForSpeech(text)
-        guard !trimmed.isEmpty else { return }
+        guard !trimmed.isEmpty else { return false }
 
         let now = Date()
         if !force {
             if trimmed == lastSpokenMessage && now.timeIntervalSince(lastSpokenAt) < max(12.0, minCooldown) {
-                return
+                return false
             }
             if now.timeIntervalSince(lastSpokenAt) < minCooldown && synthesizer.isSpeaking {
-                return
+                return false
             }
         }
 
@@ -322,41 +365,53 @@ final class VoiceAlertService: ObservableObject {
         utterance.prefersAssistiveTechnologySettings = false
         utterance.volume = 1.0
         synthesizer.speak(utterance)
+        return true
     }
 
-    func announceRadarAlert(_ alert: ActiveRadarAlert) {
-        let urgent = alert.severity == .overspeed || alert.severity == .imminent
-        playRadarChime(urgent: urgent)
+    @discardableResult
+    func announceRadarAlert(_ alert: ActiveRadarAlert) -> Bool {
+        let urgent = alert.kind.isEnforcedSpeedAlert && (alert.severity == .overspeed || alert.severity == .imminent)
+
+        if !isVoiceEnabled {
+            playRadarChime(urgent: urgent)
+            return true
+        }
 
         let distText = Self.formatSpokenDistance(alert.distanceMeters)
         let limitClause = alert.speedLimitKmh.map { ", máxima \($0)" } ?? ""
 
+        let spoken: Bool
         switch voiceStyle {
         case .natural:
             if alert.isOverspeeding {
-                speak("Bajá la velocidad, \(alert.kind.spokenLabel) a \(distText)\(limitClause).", force: true)
+                spoken = speak("Bajá la velocidad, \(alert.kind.spokenLabel) a \(distText)\(limitClause).", force: true)
             } else if alert.severity == .imminent {
-                speak("\(alert.kind.spokenLabel) en \(distText)\(limitClause).", force: false, minCooldown: 6.0)
+                spoken = speak("\(alert.kind.spokenLabel) en \(distText)\(limitClause).", force: false, minCooldown: 3.0)
             } else {
-                speak("Precaución, \(alert.kind.spokenLabel) a \(distText)\(limitClause).", force: false, minCooldown: 8.0)
+                spoken = speak("Precaución, \(alert.kind.spokenLabel) a \(distText)\(limitClause).", force: false, minCooldown: 4.0)
             }
         case .sultry:
             if alert.isOverspeeding {
-                speak("Bajá un poco la velocidad, hay \(alert.kind.spokenLabel) a \(distText)\(limitClause).", force: true)
+                spoken = speak("Bajá un poco la velocidad, hay \(alert.kind.spokenLabel) a \(distText)\(limitClause).", force: true)
             } else if alert.severity == .imminent {
-                speak("Atento, \(alert.kind.spokenLabel) en \(distText)\(limitClause).", force: false, minCooldown: 6.0)
+                spoken = speak("Atento, \(alert.kind.spokenLabel) en \(distText)\(limitClause).", force: false, minCooldown: 3.0)
             } else {
-                speak("Ojo más adelante, \(alert.kind.spokenLabel) a \(distText)\(limitClause).", force: false, minCooldown: 8.0)
+                spoken = speak("Ojo más adelante, \(alert.kind.spokenLabel) a \(distText)\(limitClause).", force: false, minCooldown: 4.0)
             }
         case .sport:
             if alert.isOverspeeding {
-                speak("Exceso de velocidad, \(alert.kind.spokenLabel) a \(distText)\(limitClause).", force: true)
+                spoken = speak("Exceso de velocidad, \(alert.kind.spokenLabel) a \(distText)\(limitClause).", force: true)
             } else if alert.severity == .imminent {
-                speak("\(alert.kind.spokenLabel), \(distText)\(limitClause).", force: false, minCooldown: 6.0)
+                spoken = speak("\(alert.kind.spokenLabel), \(distText)\(limitClause).", force: false, minCooldown: 3.0)
             } else {
-                speak("Atención, \(alert.kind.spokenLabel) a \(distText)\(limitClause).", force: false, minCooldown: 8.0)
+                spoken = speak("Atención, \(alert.kind.spokenLabel) a \(distText)\(limitClause).", force: false, minCooldown: 4.0)
             }
         }
+
+        if spoken {
+            playRadarChime(urgent: urgent)
+        }
+        return spoken
     }
 
     func testAlert() {
@@ -369,5 +424,18 @@ final class VoiceAlertService: ObservableObject {
         case .sport:
             speak("Atención, radar fijo a 500 metros, máxima 60.", force: true)
         }
+    }
+}
+
+/// Bridges AVSpeechSynthesizerDelegate (NSObject-based) to the @MainActor service.
+private final class SpeechFinishDelegate: NSObject, AVSpeechSynthesizerDelegate {
+    var onFinish: (() -> Void)?
+
+    func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
+        onFinish?()
+    }
+
+    func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
+        onFinish?()
     }
 }

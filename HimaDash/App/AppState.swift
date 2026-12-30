@@ -122,6 +122,16 @@ final class AppState: ObservableObject {
 
         radarEngine.attach(voiceService: voiceService)
         navigationEngine.attach(voiceService: voiceService)
+        voiceService.shouldKeepAudioSessionActive = { [weak self] in
+            self?.tripperManager.isBackgroundKeepAliveActive == true
+        }
+        recorder.onRouteSaved = { [weak self] saved in
+            guard let self else { return }
+            let km = saved.distanceMeters / 1000.0
+            if km.isFinite && km > 0 {
+                self.motorcycleOdometerKm += km
+            }
+        }
         safetyService.onSpeakAlert = { [weak self] msg in
             self?.voiceService.speak(msg, force: true)
         }
@@ -132,9 +142,25 @@ final class AppState: ObservableObject {
             self?.locationEngine.currentLocation?.coordinate
         }
 
+        navigationEngine.$isNavigating.dropFirst().sink { [weak self] _ in
+            self?.syncBackgroundLocationTracking()
+        }.store(in: &cancellables)
+        recorder.$isRecording.dropFirst().sink { [weak self] _ in
+            self?.syncBackgroundLocationTracking()
+        }.store(in: &cancellables)
+        recorder.$autoRecordEnabled.dropFirst().sink { [weak self] _ in
+            self?.syncBackgroundLocationTracking()
+        }.store(in: &cancellables)
+        tripperManager.$connectionState.dropFirst().sink { [weak self] _ in
+            self?.syncBackgroundLocationTracking()
+        }.store(in: &cancellables)
+        syncBackgroundLocationTracking()
+
         locationEngine.onLocationUpdate = { [weak self] location in
             guard let self else { return }
-            self.recorder.ingestLocation(location)
+            if !self.locationEngine.isSimulating {
+                self.recorder.ingestLocation(location)
+            }
             self.roadSpeedService.update(location: location)
             self.radarEngine.update(
                 location: location,
@@ -143,11 +169,18 @@ final class AppState: ObservableObject {
                 cameras: self.cachedCameras,
                 routeCoordinates: self.navigationEngine.activeRouteCoordinates
             )
+            let wasArrived = self.navigationEngine.hasArrived
             self.navigationEngine.updateProgress(
                 location: location,
                 cameras: self.cachedCameras,
                 radarEngine: self.radarEngine
             )
+            if !wasArrived && self.navigationEngine.hasArrived {
+                if self.locationEngine.isSimulating {
+                    self.locationEngine.stopSimulation()
+                }
+                self.showToast("Llegaste a \(self.navigationEngine.destinationName)")
+            }
             // Keep background CPU tile map synced with cached active route/GPX coordinates
             self.tripperManager.tileMapRenderer.activeRouteCoordinates = self.navigationEngine.activeRouteCoordinates
             Task {
@@ -269,14 +302,29 @@ final class AppState: ObservableObject {
         }
     }
 
-    func addUserReport(kind: CameraKind, speedLimitKmh: Int?, notes: String) {
+    func syncBackgroundLocationTracking() {
+        let needed = navigationEngine.isNavigating
+            || recorder.isRecording
+            || recorder.autoRecordEnabled
+            || tripperManager.connectionState.isActive
+        locationEngine.setBackgroundTrackingEnabled(needed)
+    }
+
+    func addUserReport(
+        kind: CameraKind,
+        speedLimitKmh: Int?,
+        notes: String,
+        coordinate: CLLocationCoordinate2D? = nil,
+        directionDegrees: Double? = nil
+    ) {
         guard let modelContext else { return }
-        guard let coord = locationEngine.currentLocation?.coordinate else {
+        guard let coord = coordinate ?? locationEngine.currentLocation?.coordinate else {
             showToast("Esperando señal GPS para guardar alerta")
             return
         }
-        let dir = locationEngine.speedKmh >= 5 ? locationEngine.courseDegrees : nil
+        let dir = directionDegrees ?? (locationEngine.speedKmh >= 5 ? locationEngine.courseDegrees : nil)
         let name = speedLimitKmh.map { "\(kind.displayName) \($0) km/h" } ?? kind.displayName
+        let cleanNotes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
 
         let cam = SpeedCamera(
             name: name,
@@ -286,7 +334,7 @@ final class AppState: ObservableObject {
             longitude: coord.longitude,
             speedLimitKmh: speedLimitKmh,
             directionDegrees: dir,
-            notes: notes.isEmpty ? "Reportado desde la moto" : notes
+            notes: cleanNotes.isEmpty ? "Reportado desde la moto" : cleanNotes
         )
         modelContext.insert(cam)
         try? modelContext.save()
@@ -304,7 +352,14 @@ final class AppState: ObservableObject {
         var skipped = 0
 
         for dto in dtos {
-            if GPXService.isDuplicate(lat: dto.latitude, lon: dto.longitude, externalID: dto.externalID, existing: existing) {
+            if GPXService.isDuplicate(
+                lat: dto.latitude,
+                lon: dto.longitude,
+                externalID: dto.externalID,
+                existing: existing,
+                kind: dto.kind,
+                directionDegrees: dto.directionDegrees
+            ) {
                 skipped += 1
                 continue
             }
@@ -379,7 +434,8 @@ final class AppState: ObservableObject {
     var effectiveSpeedLimitKmh: Int? {
         RoadSpeedLimitMatcher.effectiveLimit(
             roadLimit: roadSpeedService.currentRoadLimitKmh,
-            radarLimit: radarEngine.activeAlert?.speedLimitKmh
+            radarLimit: radarEngine.activeAlert?.speedLimitKmh,
+            isRoadLimitEstimated: roadSpeedService.isEstimatedFallback
         )
     }
 

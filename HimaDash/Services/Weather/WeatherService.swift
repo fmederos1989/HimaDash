@@ -46,6 +46,7 @@ final class WeatherService: ObservableObject {
     private var lastCurrentFetchAt: Date = .distantPast
     private var lastCurrentAttemptAt: Date = .distantPast
     private var isFetchingCurrent: Bool = false
+    private var destinationRequestID: Int = 0
 
     private struct OpenMeteoResponse: Decodable {
         struct Current: Decodable {
@@ -83,10 +84,15 @@ final class WeatherService: ObservableObject {
     }
 
     func refreshDestination(at coord: CLLocationCoordinate2D) async {
-        destinationWeather = await fetch(at: coord)
+        destinationRequestID += 1
+        let reqID = destinationRequestID
+        let snap = await fetch(at: coord)
+        guard reqID == destinationRequestID else { return }
+        destinationWeather = snap
     }
 
     private func fetch(at coord: CLLocationCoordinate2D) async -> WeatherSnapshot? {
+        guard coord.latitude.isFinite, coord.longitude.isFinite else { return nil }
         let urlString = "https://api.open-meteo.com/v1/forecast?latitude=\(coord.latitude)&longitude=\(coord.longitude)&current=temperature_2m,wind_speed_10m,wind_direction_10m,weather_code&hourly=precipitation_probability&forecast_hours=1&timezone=auto"
         guard let url = URL(string: urlString) else { return nil }
         do {

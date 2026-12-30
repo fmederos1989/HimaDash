@@ -21,12 +21,56 @@ final class RadarAnnotation: NSObject, MKAnnotation {
 }
 
 final class RiderAnnotation: NSObject, MKAnnotation {
-    dynamic var coordinate: CLLocationCoordinate2D
+    @objc dynamic var coordinate: CLLocationCoordinate2D
     var headingDegrees: Double
 
     init(coordinate: CLLocationCoordinate2D, headingDegrees: Double) {
         self.coordinate = coordinate
         self.headingDegrees = headingDegrees
+    }
+}
+
+private final class RiderArrowAnnotationView: MKAnnotationView {
+    private static let arrowImage: UIImage = {
+        let size = CGSize(width: 38, height: 38)
+        return UIGraphicsImageRenderer(size: size).image { rctx in
+            let ctx = rctx.cgContext
+            ctx.setFillColor(UIColor.black.withAlphaComponent(0.80).cgColor)
+            ctx.fillEllipse(in: CGRect(x: 2, y: 2, width: 34, height: 34))
+            ctx.setStrokeColor(HimaTheme.uiAmber.cgColor)
+            ctx.setLineWidth(2.6)
+            ctx.strokeEllipse(in: CGRect(x: 2, y: 2, width: 34, height: 34))
+            // Bold golden chevron pointing strictly UP (0° north)
+            ctx.setFillColor(HimaTheme.uiAmber.cgColor)
+            ctx.move(to: CGPoint(x: 19, y: 7))
+            ctx.addLine(to: CGPoint(x: 28, y: 29))
+            ctx.addLine(to: CGPoint(x: 19, y: 23))
+            ctx.addLine(to: CGPoint(x: 10, y: 29))
+            ctx.closePath()
+            ctx.fillPath()
+        }
+    }()
+
+    private let arrowImageView = UIImageView(image: RiderArrowAnnotationView.arrowImage)
+
+    override init(annotation: MKAnnotation?, reuseIdentifier: String?) {
+        super.init(annotation: annotation, reuseIdentifier: reuseIdentifier)
+        frame = CGRect(x: 0, y: 0, width: 38, height: 38)
+        arrowImageView.frame = bounds
+        arrowImageView.contentMode = .scaleAspectFit
+        addSubview(arrowImageView)
+        canShowCallout = false
+        zPriority = .max
+        displayPriority = .required
+        backgroundColor = .clear
+    }
+
+    required init?(coder aDecoder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    func updateHeading(radians: CGFloat) {
+        arrowImageView.transform = CGAffineTransform(rotationAngle: radians)
     }
 }
 
@@ -53,6 +97,7 @@ struct NavigationMapRepresentable: UIViewRepresentable {
     let cameras: [SpeedCamera]
     let liveTrail: [TrackPoint]
     let mapZoomSpanLevel: Int
+    let shouldCaptureSnapshots: Bool
     let captureFPS: Int
     let captureSize: CGSize
     let recenterToken: Int
@@ -91,7 +136,7 @@ struct NavigationMapRepresentable: UIViewRepresentable {
         let region = MKCoordinateRegion(center: initialCoord, latitudinalMeters: 1600, longitudinalMeters: 1600)
         map.setRegion(region, animated: false)
 
-        context.coordinator.startSnapshotLoop(for: map)
+        context.coordinator.ensureSnapshotState(enabled: shouldCaptureSnapshots, fps: captureFPS, for: map)
         return map
     }
 
@@ -109,31 +154,39 @@ struct NavigationMapRepresentable: UIViewRepresentable {
                 context.coordinator.riderPin = pin
                 map.addAnnotation(pin)
             }
-            if let pin = context.coordinator.riderPin, let view = map.view(for: pin) {
+            if let pin = context.coordinator.riderPin, let view = map.view(for: pin) as? RiderArrowAnnotationView {
                 let angleDeg = courseDegrees - map.camera.heading
-                view.transform = CGAffineTransform(rotationAngle: CGFloat(GeoMath.degreesToRadians(angleDeg)))
+                view.updateHeading(radians: CGFloat(GeoMath.degreesToRadians(angleDeg)))
             }
         } else if let existing = context.coordinator.riderPin {
             map.removeAnnotation(existing)
             context.coordinator.riderPin = nil
         }
 
-        // Update camera annotations only when count/IDs change
+        // Diff camera annotations by ID so unchanged pins don't flicker
         let enabledCameras = cameras.filter { $0.isEnabled }
-        let camSignature = enabledCameras.map { $0.id.uuidString }.joined(separator: ",")
-        if context.coordinator.lastCameraSignature != camSignature {
-            context.coordinator.lastCameraSignature = camSignature
-            let old = map.annotations.compactMap { $0 as? RadarAnnotation }
-            map.removeAnnotations(old)
-            let newPins = enabledCameras.map { RadarAnnotation(camera: $0) }
-            map.addAnnotations(newPins)
+        let enabledIDs = Set(enabledCameras.map { $0.id })
+        let existingPins = map.annotations.compactMap { $0 as? RadarAnnotation }
+        let existingIDs = Set(existingPins.map { $0.cameraID })
+        if existingIDs != enabledIDs {
+            let toRemove = existingPins.filter { !enabledIDs.contains($0.cameraID) }
+            if !toRemove.isEmpty {
+                map.removeAnnotations(toRemove)
+            }
+            let toAdd = enabledCameras.filter { !existingIDs.contains($0.id) }.map { RadarAnnotation(camera: $0) }
+            if !toAdd.isEmpty {
+                map.addAnnotations(toAdd)
+            }
         }
 
-        // Update route + recording trail overlays
-        let routeKey = "\(routeGeneration)-\(activeRoute?.distance ?? 0)-\(selectedOptionID?.uuidString ?? "none")-\(alternateOptions.count)-\(liveTrail.count)-\(gpxCoordinates.count)"
-        if context.coordinator.lastOverlayKey != routeKey {
-            context.coordinator.lastOverlayKey = routeKey
-            map.removeOverlays(map.overlays)
+        // Separate route overlays from recording trail overlays
+        let routeKey = "\(routeGeneration)-\(isNavigating)-\(activeRoute?.distance ?? 0)-\(selectedOptionID?.uuidString ?? "none")-\(alternateOptions.count)-\(gpxCoordinates.count)"
+        if context.coordinator.lastRouteOverlayKey != routeKey {
+            context.coordinator.lastRouteOverlayKey = routeKey
+            let routeOverlays = map.overlays.compactMap { $0 as? NavPolyline }.filter { $0.role != .recordingTrail }
+            if !routeOverlays.isEmpty {
+                map.removeOverlays(routeOverlays)
+            }
 
             // Alternate preview routes
             if !isNavigating {
@@ -163,8 +216,14 @@ struct NavigationMapRepresentable: UIViewRepresentable {
                 poly.role = .primaryRoute
                 map.addOverlay(poly, level: .aboveRoads)
             }
+        }
 
-            // Live recorded trail
+        if context.coordinator.lastTrailCount != liveTrail.count {
+            context.coordinator.lastTrailCount = liveTrail.count
+            let trailOverlays = map.overlays.compactMap { $0 as? NavPolyline }.filter { $0.role == .recordingTrail }
+            if !trailOverlays.isEmpty {
+                map.removeOverlays(trailOverlays)
+            }
             if liveTrail.count >= 2 {
                 var coords = liveTrail.map { $0.clCoordinate }
                 let poly = NavPolyline(coordinates: &coords, count: coords.count)
@@ -173,8 +232,8 @@ struct NavigationMapRepresentable: UIViewRepresentable {
             }
         }
 
-        // Restart snapshot timer only when captureFPS changes
-        context.coordinator.ensureSnapshotFPS(captureFPS, for: map)
+        // Start/pause/retune snapshot loop cleanly based on projection or simulator visibility
+        context.coordinator.ensureSnapshotState(enabled: shouldCaptureSnapshots, fps: captureFPS, for: map)
 
         let useHeadingUp = isNavigating || isSimulating || speedKmh >= 8.0
         let coord = context.coordinator
@@ -221,7 +280,7 @@ struct NavigationMapRepresentable: UIViewRepresentable {
             applyFollowCamera(on: map, center: loc.coordinate, heading: courseDegrees, pitched: isNavigating, useHeadingUp: useHeadingUp, coordinator: coord)
         } else if coord.isFollowingUser && !coord.isUserInteracting, let loc = userLocation {
             let movedMeters = coord.lastCameraCenter.map { GeoMath.haversineDistance($0, loc.coordinate) } ?? .infinity
-            let headingDiff = GeoMath.angularDifference(courseDegrees, coord.lastCameraHeading)
+            let headingDiff = coord.lastCameraHeading.map { GeoMath.angularDifference(courseDegrees, $0) } ?? .infinity
             let navChanged = (coord.lastIsNavigating != isNavigating)
             if movedMeters >= 2.0 || headingDiff >= 3.0 || navChanged {
                 applyFollowCamera(on: map, center: loc.coordinate, heading: courseDegrees, pitched: isNavigating, useHeadingUp: useHeadingUp, coordinator: coord)
@@ -289,8 +348,8 @@ struct NavigationMapRepresentable: UIViewRepresentable {
     final class Coordinator: NSObject, MKMapViewDelegate, UIGestureRecognizerDelegate {
         var parent: NavigationMapRepresentable
         var riderPin: RiderAnnotation?
-        var lastCameraSignature = ""
-        var lastOverlayKey = ""
+        var lastRouteOverlayKey = ""
+        var lastTrailCount = -1
         var lastRecenterToken = 0
         var lastFittedOptionID: UUID?
         var didInitialCenter = false
@@ -299,7 +358,7 @@ struct NavigationMapRepresentable: UIViewRepresentable {
         var lastZoomSpanLevel: Int
         var lastIsNavigating = false
         var lastCameraCenter: CLLocationCoordinate2D?
-        var lastCameraHeading: Double = -999
+        var lastCameraHeading: Double? = nil
         private var snapshotTimer: Timer?
         private var currentCaptureFPS: Int = 0
 
@@ -307,6 +366,10 @@ struct NavigationMapRepresentable: UIViewRepresentable {
             self.parent = parent
             self.lastZoomSpanLevel = parent.mapZoomSpanLevel
             self.lastRecenterToken = parent.recenterToken
+        }
+
+        deinit {
+            stopSnapshotLoop()
         }
 
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
@@ -331,15 +394,23 @@ struct NavigationMapRepresentable: UIViewRepresentable {
         }
 
         func mapViewDidChangeVisibleRegion(_ mapView: MKMapView) {
-            if let pin = riderPin, let view = mapView.view(for: pin) {
+            if let pin = riderPin, let view = mapView.view(for: pin) as? RiderArrowAnnotationView {
                 let angleDeg = pin.headingDegrees - mapView.camera.heading
-                view.transform = CGAffineTransform(rotationAngle: CGFloat(GeoMath.degreesToRadians(angleDeg)))
+                view.updateHeading(radians: CGFloat(GeoMath.degreesToRadians(angleDeg)))
             }
         }
 
-        func ensureSnapshotFPS(_ fps: Int, for map: MKMapView) {
+        func ensureSnapshotState(enabled: Bool, fps: Int, for map: MKMapView) {
+            if !enabled {
+                if snapshotTimer != nil || currentCaptureFPS != 0 {
+                    stopSnapshotLoop()
+                    currentCaptureFPS = 0
+                    parent.onSnapshotCaptured(nil)
+                }
+                return
+            }
             let clamped = max(1, min(15, fps))
-            if currentCaptureFPS != clamped {
+            if currentCaptureFPS != clamped || snapshotTimer == nil {
                 startSnapshotLoop(for: map, fps: clamped)
             }
         }
@@ -350,9 +421,18 @@ struct NavigationMapRepresentable: UIViewRepresentable {
             currentCaptureFPS = clamped
             let interval = 1.0 / Double(clamped)
             snapshotTimer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak self, weak map] _ in
-                // Never invoke UIKit drawHierarchy while locked/backgrounded (avoids iOS GPU termination!)
-                guard UIApplication.shared.applicationState == .active else { return }
-                guard let self, let map, map.bounds.width > 40, map.bounds.height > 40 else { return }
+                guard let self else { return }
+                // Never invoke UIKit drawHierarchy while locked, backgrounded, or off-window
+                guard UIApplication.shared.applicationState == .active,
+                      let map,
+                      map.window != nil,
+                      !map.isHidden,
+                      map.alpha > 0.01,
+                      map.bounds.width > 40,
+                      map.bounds.height > 40 else {
+                    self.parent.onSnapshotCaptured(nil)
+                    return
+                }
                 let size = self.parent.captureSize
                 let aspect = size.width / max(1, size.height)
                 var cropW = map.bounds.width
@@ -381,6 +461,7 @@ struct NavigationMapRepresentable: UIViewRepresentable {
                 let format = UIGraphicsImageRendererFormat.default()
                 format.scale = 1.0
                 format.opaque = true
+                var drew = false
                 let img = UIGraphicsImageRenderer(size: size, format: format).image { _ in
                     let scale = size.width / max(1, cropW)
                     let drawRect = CGRect(
@@ -389,9 +470,9 @@ struct NavigationMapRepresentable: UIViewRepresentable {
                         width: map.bounds.width * scale,
                         height: map.bounds.height * scale
                     )
-                    map.drawHierarchy(in: drawRect, afterScreenUpdates: false)
+                    drew = map.drawHierarchy(in: drawRect, afterScreenUpdates: false)
                 }
-                self.parent.onSnapshotCaptured(img)
+                self.parent.onSnapshotCaptured(drew ? img : nil)
             }
         }
 
@@ -427,31 +508,10 @@ struct NavigationMapRepresentable: UIViewRepresentable {
 
             if let rider = annotation as? RiderAnnotation {
                 let id = "RiderArrow"
-                let view = mapView.dequeueReusableAnnotationView(withIdentifier: id) ?? MKAnnotationView(annotation: annotation, reuseIdentifier: id)
-                let size = CGSize(width: 38, height: 38)
-                let img = UIGraphicsImageRenderer(size: size).image { rctx in
-                    let ctx = rctx.cgContext
-                    ctx.setFillColor(UIColor.black.withAlphaComponent(0.80).cgColor)
-                    ctx.fillEllipse(in: CGRect(x: 2, y: 2, width: 34, height: 34))
-                    ctx.setStrokeColor(HimaTheme.uiAmber.cgColor)
-                    ctx.setLineWidth(2.6)
-                    ctx.strokeEllipse(in: CGRect(x: 2, y: 2, width: 34, height: 34))
-                    // Bold golden chevron pointing strictly UP (0° north)
-                    ctx.setFillColor(HimaTheme.uiAmber.cgColor)
-                    ctx.move(to: CGPoint(x: 19, y: 7))
-                    ctx.addLine(to: CGPoint(x: 28, y: 29))
-                    ctx.addLine(to: CGPoint(x: 19, y: 23))
-                    ctx.addLine(to: CGPoint(x: 10, y: 29))
-                    ctx.closePath()
-                    ctx.fillPath()
-                }
+                let view = (mapView.dequeueReusableAnnotationView(withIdentifier: id) as? RiderArrowAnnotationView) ?? RiderArrowAnnotationView(annotation: annotation, reuseIdentifier: id)
                 view.annotation = rider
-                view.image = img
-                view.canShowCallout = false
-                view.zPriority = .max
-                view.displayPriority = .required
                 let angleDeg = rider.headingDegrees - mapView.camera.heading
-                view.transform = CGAffineTransform(rotationAngle: CGFloat(GeoMath.degreesToRadians(angleDeg)))
+                view.updateHeading(radians: CGFloat(GeoMath.degreesToRadians(angleDeg)))
                 return view
             }
 

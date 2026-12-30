@@ -253,4 +253,55 @@ final class RadarAlertEngineTests: XCTestCase {
         XCTAssertEqual(progress.closestDistanceMeters, 0, accuracy: 2.0)
         XCTAssertEqual(progress.remainingMeters, 800, accuracy: 5.0)
     }
+
+    func testEffectiveLimitPrefersRadarOverEstimatedUrbanFallback() {
+        XCTAssertEqual(RoadSpeedLimitMatcher.effectiveLimit(roadLimit: 45, radarLimit: 80, isRoadLimitEstimated: true), 80)
+        XCTAssertEqual(RoadSpeedLimitMatcher.effectiveLimit(roadLimit: 45, radarLimit: 80, isRoadLimitEstimated: false), 45)
+        XCTAssertEqual(RoadSpeedLimitMatcher.effectiveLimit(roadLimit: 45, radarLimit: nil, isRoadLimitEstimated: true), 45)
+    }
+
+    func testRadarPriorityPrefersEnforcedOverspeedOverCloserFuel() {
+        let rider = CLLocationCoordinate2D(latitude: -34.9000, longitude: -56.1600)
+        let fuelCoord = GeoMath.offsetCoordinate(from: rider, distanceMeters: 150, bearingDegrees: 0)
+        let radarCoord = GeoMath.offsetCoordinate(from: rider, distanceMeters: 320, bearingDegrees: 0)
+
+        let fuel = CameraCandidate(id: UUID(), name: "ANCAP", kind: .fuel, latitude: fuelCoord.latitude, longitude: fuelCoord.longitude, speedLimitKmh: nil, directionDegrees: nil, isEnabled: true)
+        let radar = CameraCandidate(id: UUID(), name: "Radar 60", kind: .fixedRadar, latitude: radarCoord.latitude, longitude: radarCoord.longitude, speedLimitKmh: 60, directionDegrees: 0, isEnabled: true)
+
+        let res = RadarProximityEvaluator.evaluate(
+            riderLocation: rider,
+            riderCourseDegrees: 0,
+            riderSpeedKmh: 80,
+            cameras: [fuel, radar]
+        )
+        XCTAssertEqual(res.alert?.cameraID, radar.id)
+        XCTAssertTrue(res.alert?.isOverspeeding == true)
+    }
+
+    func testCurvedActiveRouteRetainsAheadCameraBeyondForwardCone() {
+        let start = CLLocationCoordinate2D(latitude: -34.9000, longitude: -56.1600)
+        let corner = GeoMath.offsetCoordinate(from: start, distanceMeters: 100, bearingDegrees: 0)
+        let eastEnd = GeoMath.offsetCoordinate(from: corner, distanceMeters: 400, bearingDegrees: 90)
+        let camCoord = GeoMath.offsetCoordinate(from: corner, distanceMeters: 250, bearingDegrees: 90)
+
+        let cam = CameraCandidate(
+            id: UUID(),
+            name: "Radar Curva",
+            kind: .fixedRadar,
+            latitude: camCoord.latitude,
+            longitude: camCoord.longitude,
+            speedLimitKmh: 60,
+            directionDegrees: nil,
+            isEnabled: true
+        )
+
+        let res = RadarProximityEvaluator.evaluate(
+            riderLocation: start,
+            riderCourseDegrees: 0,
+            riderSpeedKmh: 50,
+            cameras: [cam],
+            routeCoordinates: [start, corner, eastEnd]
+        )
+        XCTAssertEqual(res.alert?.cameraID, cam.id)
+    }
 }

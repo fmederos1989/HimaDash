@@ -80,7 +80,7 @@ private struct TripperProtocolSettingsContentView: View {
                         Text("IP del tablero")
                         Spacer()
                         TextField("192.168.1.1", text: $ipText)
-                            .keyboardType(.decimalPad)
+                            .keyboardType(.numbersAndPunctuation)
                             .multilineTextAlignment(.trailing)
                             .frame(width: 130)
                     }
@@ -88,7 +88,7 @@ private struct TripperProtocolSettingsContentView: View {
                         Text("IP Broadcast")
                         Spacer()
                         TextField("192.168.1.255", text: $broadcastIPText)
-                            .keyboardType(.decimalPad)
+                            .keyboardType(.numbersAndPunctuation)
                             .multilineTextAlignment(.trailing)
                             .frame(width: 130)
                     }
@@ -227,11 +227,13 @@ private struct TripperProtocolSettingsContentView: View {
                         cfg.dashSSID = dashSSIDText.trimmingCharacters(in: .whitespacesAndNewlines)
                         let cleanHost = deviceHostnameText.trimmingCharacters(in: .whitespacesAndNewlines)
                         cfg.deviceHostname = cleanHost.isEmpty ? "HimaDash" : cleanHost
-                        cfg.dashIP = ipText.trimmingCharacters(in: .whitespacesAndNewlines)
-                        cfg.broadcastIP = broadcastIPText.trimmingCharacters(in: .whitespacesAndNewlines)
-                        if let txp = UInt16(controlTxPortText) { cfg.controlTxPort = txp }
-                        if let rxp = UInt16(controlRxPortText) { cfg.controlRxPort = rxp }
-                        if let vp = UInt16(videoPortText) { cfg.videoPort = vp }
+                        let cleanIP = ipText.trimmingCharacters(in: .whitespacesAndNewlines)
+                        if !cleanIP.isEmpty { cfg.dashIP = cleanIP }
+                        let cleanBroadcast = broadcastIPText.trimmingCharacters(in: .whitespacesAndNewlines)
+                        if !cleanBroadcast.isEmpty { cfg.broadcastIP = cleanBroadcast }
+                        if let txp = UInt16(controlTxPortText.trimmingCharacters(in: .whitespacesAndNewlines)), txp > 0 { cfg.controlTxPort = txp }
+                        if let rxp = UInt16(controlRxPortText.trimmingCharacters(in: .whitespacesAndNewlines)), rxp > 0 { cfg.controlRxPort = rxp }
+                        if let vp = UInt16(videoPortText.trimmingCharacters(in: .whitespacesAndNewlines)), vp > 0 { cfg.videoPort = vp }
                         cfg.transportMode = transportMode
                         cfg.targetFPS = Int(targetFPS)
                         cfg.bitrateKbps = Int(bitrateKbps)

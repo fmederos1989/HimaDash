@@ -57,4 +57,20 @@ final class GeoMathAndRouteTests: XCTestCase {
         XCTAssertEqual(decoded.first!.lat, points.first!.lat, accuracy: 1e-6)
         XCTAssertEqual(decoded.last!.speedKmh, points.last!.speedKmh, accuracy: 1e-4)
     }
+
+    func testManeuverTypeParseUruguayNotUTurnAndKeepLane() {
+        XCTAssertEqual(ManeuverType.parse(from: "Continuá en Uruguay"), .straight)
+        XCTAssertEqual(ManeuverType.parse(from: "Giro en U en Av. Italia"), .uTurn)
+        XCTAssertEqual(ManeuverType.parse(from: "Cambio de sentido más adelante"), .uTurn)
+        XCTAssertEqual(ManeuverType.parse(from: "Mantén a la izquierda"), .slightLeft)
+        XCTAssertEqual(ManeuverType.parse(from: "Mantén a la derecha"), .slightRight)
+    }
+
+    func testFormatDistanceCompactBoundaryAndNonFinite() {
+        XCTAssertEqual(GeoMath.formatDistanceCompact(996), "1.0km")
+        XCTAssertEqual(GeoMath.formatDistanceCompact(940), "940m")
+        XCTAssertEqual(GeoMath.formatDistanceCompact(.nan), "--")
+        XCTAssertEqual(GeoMath.formatChrono(.nan), "00:00")
+        XCTAssertEqual(GeoMath.formatETA(remainingSeconds: .nan), "--:--")
+    }
 }

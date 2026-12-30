@@ -11,9 +11,66 @@ final class BackgroundKeepAliveAudio: ObservableObject {
     private var engine: AVAudioEngine?
     private var playerNode: AVAudioPlayerNode?
     private var silentBuffer: AVAudioPCMBuffer?
+    /// True while the caller wants the keep-alive running, even if iOS temporarily stopped
+    /// the engine (phone call, Siri, route change). Used to auto-restart.
+    private var wantsRunning = false
+    private var observers: [NSObjectProtocol] = []
+
+    init() {
+        let center = NotificationCenter.default
+        let session = AVAudioSession.sharedInstance()
+        observers.append(center.addObserver(forName: AVAudioSession.interruptionNotification, object: session, queue: .main) { [weak self] note in
+            let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
+            let type = raw.flatMap { AVAudioSession.InterruptionType(rawValue: $0) }
+            Task { @MainActor in
+                guard let self else { return }
+                if type == .ended { self.restartIfNeeded() } else { self.markEngineStopped() }
+            }
+        })
+        observers.append(center.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification, object: session, queue: .main) { [weak self] _ in
+            Task { @MainActor in
+                self?.markEngineStopped()
+                self?.restartIfNeeded()
+            }
+        })
+        observers.append(center.addObserver(forName: AVAudioSession.routeChangeNotification, object: session, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.restartIfNeeded() }
+        })
+        observers.append(center.addObserver(forName: .AVAudioEngineConfigurationChange, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.restartIfNeeded() }
+        })
+    }
+
+    deinit {
+        observers.forEach { NotificationCenter.default.removeObserver($0) }
+    }
+
+    /// Tears down the dead engine without clearing `wantsRunning`.
+    private func markEngineStopped() {
+        playerNode?.stop()
+        engine?.stop()
+        playerNode = nil
+        engine = nil
+        silentBuffer = nil
+        isRunning = false
+    }
+
+    /// Restarts the silent loop if it should be running but iOS stopped the engine.
+    private func restartIfNeeded() {
+        guard wantsRunning else { return }
+        if let engine, engine.isRunning, playerNode?.isPlaying == true { return }
+        markEngineStopped()
+        startEngine()
+    }
 
     func start() {
-        guard !isRunning else { return }
+        wantsRunning = true
+        if isRunning, engine?.isRunning == true { return }
+        markEngineStopped()
+        startEngine()
+    }
+
+    private func startEngine() {
 
         let session = AVAudioSession.sharedInstance()
         do {
@@ -57,12 +114,7 @@ final class BackgroundKeepAliveAudio: ObservableObject {
     }
 
     func stop() {
-        guard isRunning else { return }
-        playerNode?.stop()
-        engine?.stop()
-        playerNode = nil
-        engine = nil
-        silentBuffer = nil
-        isRunning = false
+        wantsRunning = false
+        markEngineStopped()
     }
 }

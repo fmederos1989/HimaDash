@@ -155,8 +155,13 @@ final class AppUpdateService: ObservableObject {
     // MARK: - Pure Parsers & Deep Link Builders
 
     static func parseLatestRelease(from data: Data, bundleID: String = "com.himadash.app") -> AvailableAppUpdate? {
-        guard let feed = try? JSONDecoder().decode(AltStoreSourceFeed.self, from: data),
-              let app = feed.apps.first(where: { $0.bundleIdentifier == bundleID }) else {
+        guard let feed = try? JSONDecoder().decode(AltStoreSourceFeed.self, from: data) else {
+            return nil
+        }
+        let app = feed.apps.first(where: { $0.bundleIdentifier == bundleID })
+            ?? feed.apps.first(where: { bundleID.hasPrefix($0.bundleIdentifier + ".") })
+            ?? feed.apps.first(where: { $0.bundleIdentifier == "com.himadash.app" })
+        guard let app else {
             return nil
         }
 

@@ -57,7 +57,7 @@ enum ManeuverType: String, Codable, Sendable {
         if lower.contains("rotonda") || lower.contains("roundabout") || lower.contains("glorieta") {
             return .roundabout
         }
-        if lower.contains("en u") || lower.contains("u-turn") || lower.contains("retorn") {
+        if lower.contains("giro en u") || lower.contains("vuelta en u") || lower.contains("dobla en u") || lower.contains("gira en u") || lower.contains("cambio de sentido") || lower.contains("u-turn") || lower.contains("retorn") || lower.range(of: #"\ben\s+u\b"#, options: .regularExpression) != nil {
             return .uTurn
         }
         if lower.contains("cerrada a la izquierda") || lower.contains("sharp left") {
@@ -66,10 +66,10 @@ enum ManeuverType: String, Codable, Sendable {
         if lower.contains("cerrada a la derecha") || lower.contains("sharp right") {
             return .sharpRight
         }
-        if lower.contains("levemente a la izquierda") || lower.contains("ligeramente a la izquierda") || lower.contains("slight left") || lower.contains("bear left") || lower.contains("mantente a la izquierda") || lower.contains("keep left") {
+        if lower.contains("levemente a la izquierda") || lower.contains("ligeramente a la izquierda") || lower.contains("slight left") || lower.contains("bear left") || lower.contains("mantente a la izquierda") || lower.contains("mantene a la izquierda") || lower.contains("manten a la izquierda") || lower.contains("keep left") {
             return .slightLeft
         }
-        if lower.contains("levemente a la derecha") || lower.contains("ligeramente a la derecha") || lower.contains("slight right") || lower.contains("bear right") || lower.contains("mantente a la derecha") || lower.contains("keep right") {
+        if lower.contains("levemente a la derecha") || lower.contains("ligeramente a la derecha") || lower.contains("slight right") || lower.contains("bear right") || lower.contains("mantente a la derecha") || lower.contains("mantene a la derecha") || lower.contains("manten a la derecha") || lower.contains("keep right") {
             return .slightRight
         }
         if lower.contains("izquierda") || lower.contains("left") {
@@ -93,12 +93,31 @@ struct RouteOption: Identifiable {
     let radarsOnRouteCount: Int
     let avoidsTolls: Bool
     let avoidsHighways: Bool
+    let coordinates: [CLLocationCoordinate2D]
 
-    var coordinates: [CLLocationCoordinate2D] {
-        let count = route.polyline.pointCount
-        var coords = Array(repeating: kCLLocationCoordinate2DInvalid, count: count)
-        route.polyline.getCoordinates(&coords, range: NSRange(location: 0, length: count))
-        return coords
+    init(
+        label: String,
+        subtitle: String,
+        route: MKRoute,
+        radarsOnRouteCount: Int,
+        avoidsTolls: Bool,
+        avoidsHighways: Bool,
+        coordinates: [CLLocationCoordinate2D]? = nil
+    ) {
+        self.label = label
+        self.subtitle = subtitle
+        self.route = route
+        self.radarsOnRouteCount = radarsOnRouteCount
+        self.avoidsTolls = avoidsTolls
+        self.avoidsHighways = avoidsHighways
+        if let coordinates {
+            self.coordinates = coordinates
+        } else {
+            let count = route.polyline.pointCount
+            var coords = Array(repeating: kCLLocationCoordinate2DInvalid, count: count)
+            route.polyline.getCoordinates(&coords, range: NSRange(location: 0, length: count))
+            self.coordinates = coords
+        }
     }
 }
 

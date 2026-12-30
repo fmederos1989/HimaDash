@@ -56,7 +56,7 @@ private struct TripperDashContentView: View {
                                     )
                                     .frame(width: 298, height: 298)
 
-                                // Split-Screen TFT Face: Upper Map Viewport (154pt) + Golden Line (18pt) + Native Bike Cluster (112pt)
+                                // Split-Screen TFT Face: Upper Map Viewport (154pt) + Real Native Bike Cluster (130pt)
                                 VStack(spacing: 0) {
                                     // Upper ~54%: Projected Navigation Viewport
                                     ZStack {
@@ -97,40 +97,11 @@ private struct TripperDashContentView: View {
                                     }
                                     .frame(width: 284, height: 154)
 
-                                    // Authentic Himalayan 450 Golden Line Divider (shows real Open-Meteo temp + locked status!)
-                                    HStack {
-                                        Text(String(format: "TRIP %.1f km", appState.recorder.distanceMeters / 1000.0))
-                                        Spacer()
-                                        if let wx = appState.weatherService.currentWeather {
-                                            Text("\(Int(wx.temperatureC.rounded()))°C")
-                                                .foregroundStyle(.white.opacity(0.85))
-                                            Spacer()
-                                        }
-                                        Text(appState.tripperManager.isBackgroundKeepAliveActive ? "BG LOCK OK" : (appState.tripperManager.connectionState == .projecting ? "TFT VIVO" : "K1G SIM"))
-                                            .foregroundStyle(HimaTheme.safeGreen)
-                                    }
-                                    .font(.system(size: 8.5, weight: .bold, design: .monospaced))
-                                    .foregroundStyle(HimaTheme.amberSoft)
-                                    .padding(.horizontal, 26)
-                                    .frame(width: 284, height: 18)
-                                    .background(Color(hex: "#261B07"))
-                                    .overlay(
-                                        Rectangle()
-                                            .fill(HimaTheme.amber)
-                                            .frame(height: 1.5),
-                                        alignment: .top
-                                    )
-
-                                    // Lower ~40%: Native Himalayan 450 Bike Telemetry (Circular Safe-Zone 4-Row Layout)
+                                    // Lower ~43%: REAL native Himalayan 450 display (fixed by the Visteon
+                                    // firmware — HimaDash cannot draw here, it only feeds the K1G text + km).
                                     bikeNativeCluster
-                                        .frame(width: 284, height: 112)
-                                        .background(
-                                            LinearGradient(
-                                                colors: [Color(hex: "#12161D"), Color(hex: "#090C10")],
-                                                startPoint: .top,
-                                                endPoint: .bottom
-                                            )
-                                        )
+                                        .frame(width: 284, height: 130)
+                                        .background(Color.black)
                                 }
                                 .frame(width: 284, height: 284)
                                 .clipShape(Circle())
@@ -385,116 +356,125 @@ private struct TripperDashContentView: View {
         .himaCard(cornerRadius: 14)
     }
 
-    private var simulatedGearAndRPM: (gear: String, rpmFraction: Double) {
+    private var simulatedGear: String {
         let s = appState.locationEngine.speedKmh
-        if s < 2 { return ("N", 0.16) }
-        if s < 24 { return ("1", 0.22 + (s / 24.0) * 0.52) }
-        if s < 44 { return ("2", 0.30 + ((s - 24.0) / 20.0) * 0.48) }
-        if s < 65 { return ("3", 0.34 + ((s - 44.0) / 21.0) * 0.46) }
-        if s < 88 { return ("4", 0.38 + ((s - 65.0) / 23.0) * 0.44) }
-        if s < 112 { return ("5", 0.42 + ((s - 88.0) / 24.0) * 0.42) }
-        return ("6", min(0.96, 0.46 + ((s - 112.0) / 30.0) * 0.45))
+        if s < 2 { return "N" }
+        if s < 24 { return "1" }
+        if s < 44 { return "2" }
+        if s < 65 { return "3" }
+        if s < 88 { return "4" }
+        if s < 112 { return "5" }
+        return "6"
     }
 
+    /// Mirrors the REAL lower half of the Himalayan 450 TFT. This area is drawn by the bike
+    /// firmware itself; HimaDash only supplies the guidance text and the remaining distance
+    /// via K1G, so the simulator shows exactly what the rider will see — nothing invented.
     private var bikeNativeCluster: some View {
-        let telemetry = simulatedGearAndRPM
-        let litBars = Int((telemetry.rpmFraction * 18.0).rounded())
-        let fuelPct = max(12, Int((84.0 - (appState.recorder.distanceMeters / 1000.0) * 0.27).rounded()))
-        let litFuel = max(1, Int(((Double(fuelPct) / 100.0) * 8.0).rounded()))
-        let rangeKm = Int(((Double(fuelPct) / 100.0) * 375.0).rounded())
+        let nav = appState.navigationEngine
+        let speed = appState.locationEngine.speedKmh
+        let gear = simulatedGear
+        let showGuidance = nav.isNavigating && !appState.tripperManager.config.hideNativeManeuverBubble
+        let remainingKm = max(0, nav.remainingDistanceMeters) / 1000.0
+        let fuelBars = max(1, min(5, 5 - Int(appState.recorder.distanceMeters / 1000.0 / 75.0)))
+        let gold = Color(hex: "#C9A13B")
 
-        return VStack(spacing: 5) {
-            // Row 1: RPM tachometer bar
-            HStack(spacing: 2) {
-                ForEach(0..<18, id: \.self) { idx in
-                    RoundedRectangle(cornerRadius: 1.5)
-                        .fill(idx < litBars ? (idx >= 15 ? HimaTheme.alertRed : (idx >= 11 ? HimaTheme.amber : Color.white)) : Color.white.opacity(0.12))
-                        .frame(height: 5.5)
+        return VStack(spacing: 4) {
+            // Gold band: native guidance text + checkered flag with remaining km
+            HStack(spacing: 6) {
+                Text(showGuidance ? (nav.currentInstruction.isEmpty ? "Seguí la ruta" : nav.currentInstruction) : " ")
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundStyle(gold)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Spacer(minLength: 4)
+                if showGuidance {
+                    Image(systemName: "flag.checkered")
+                        .font(.system(size: 8, weight: .bold))
+                        .foregroundStyle(.white)
+                    Text(remainingKm < 10 ? String(format: "%.1f km", remainingKm) : "\(Int(remainingKm.rounded())) km")
+                        .font(.system(size: 8.5, weight: .bold, design: .monospaced))
+                        .foregroundStyle(.white)
                 }
             }
-            .padding(.horizontal, 30)
+            .padding(.horizontal, 34)
+            .frame(height: 16)
+            .overlay(Rectangle().fill(gold).frame(height: 1), alignment: .top)
 
-            // Row 2: Clock + PERF/ABS | Speed | Prominent Gear Box
-            HStack(alignment: .center, spacing: 6) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(Date(), style: .time)
-                        .font(.system(size: 12, weight: .black, design: .monospaced))
-                        .foregroundStyle(.white)
-                    HStack(spacing: 3) {
-                        Text("PERF")
-                            .font(.system(size: 6.5, weight: .black))
-                            .foregroundStyle(HimaTheme.amber)
-                            .padding(.horizontal, 3.5)
-                            .padding(.vertical, 1)
-                            .overlay(RoundedRectangle(cornerRadius: 3).stroke(HimaTheme.amber.opacity(0.7), lineWidth: 0.8))
-                        Text("ABS")
-                            .font(.system(size: 6.5, weight: .black))
-                            .foregroundStyle(HimaTheme.safeGreen)
-                            .padding(.horizontal, 3.5)
-                            .padding(.vertical, 1)
-                            .overlay(RoundedRectangle(cornerRadius: 3).stroke(HimaTheme.safeGreen.opacity(0.7), lineWidth: 0.8))
+            // Native zoom row (joystick ←/→ on the bike)
+            HStack(spacing: 10) {
+                Text("−").font(.system(size: 9, weight: .black))
+                Text("ZOOM").font(.system(size: 6.5, weight: .bold))
+                Text("+").font(.system(size: 9, weight: .black))
+            }
+            .foregroundStyle(.white.opacity(0.75))
+
+            // Gold-bordered capsule: gear | speed km/h
+            HStack(spacing: 10) {
+                VStack(spacing: 0) {
+                    if gear == "N" && speed < 3 {
+                        Text("Side").font(.system(size: 6.5, weight: .bold)).foregroundStyle(HimaTheme.amber)
+                        Text("Stand").font(.system(size: 6.5, weight: .bold)).foregroundStyle(HimaTheme.amber)
+                    } else {
+                        Text(gear)
+                            .font(.system(size: 18, weight: .black, design: .rounded))
+                            .foregroundStyle(gear == "N" ? HimaTheme.safeGreen : .white)
                     }
                 }
-                Spacer()
-                VStack(spacing: -1) {
-                    Text("\(Int(appState.locationEngine.speedKmh.rounded()))")
-                        .font(.system(size: 34, weight: .black, design: .rounded))
+                .frame(width: 30)
+                Rectangle().fill(gold.opacity(0.6)).frame(width: 1, height: 24)
+                HStack(alignment: .firstTextBaseline, spacing: 3) {
+                    Text("\(Int(speed.rounded()))")
+                        .font(.system(size: 26, weight: .black, design: .rounded))
                         .foregroundStyle(.white)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.6)
                     Text("km/h")
-                        .font(.system(size: 7.5, weight: .bold))
-                        .foregroundStyle(HimaTheme.amberSoft)
+                        .font(.system(size: 7, weight: .bold))
+                        .foregroundStyle(.white.opacity(0.8))
                 }
-                Spacer()
-                VStack(spacing: 1) {
-                    Text("MARCHA")
-                        .font(.system(size: 5.5, weight: .black))
-                        .foregroundStyle(HimaTheme.textSecondary)
-                    Text(telemetry.gear)
-                        .font(.system(size: 17, weight: .black, design: .rounded))
-                        .foregroundStyle(telemetry.gear == "N" ? HimaTheme.safeGreen : .white)
-                }
-                .frame(width: 40, height: 32)
-                .background(Color.white.opacity(0.06))
-                .overlay(RoundedRectangle(cornerRadius: 7).stroke(Color.white.opacity(0.28), lineWidth: 1))
-                .clipShape(RoundedRectangle(cornerRadius: 7))
+                .frame(width: 70)
             }
-            .padding(.horizontal, 36)
+            .padding(.horizontal, 12)
+            .frame(height: 38)
+            .background(Capsule().fill(Color.black))
+            .overlay(Capsule().stroke(gold, lineWidth: 1.5))
 
-            // Row 3: Dedicated Centered Fuel Tank Gauge
-            HStack(spacing: 4) {
-                Image(systemName: "fuelpump.fill")
-                    .font(.system(size: 8))
-                    .foregroundStyle(fuelPct <= 25 ? HimaTheme.amber : HimaTheme.textSecondary)
+            // Row A: Odometer + telltales
+            HStack(spacing: 8) {
+                Text("Odóm \(Int(appState.motorcycleOdometerKm.rounded()))")
+                    .font(.system(size: 7.5, weight: .bold, design: .monospaced))
+                    .foregroundStyle(.white.opacity(0.85))
+                Image(systemName: "engine.combustion")
+                    .font(.system(size: 7))
+                    .foregroundStyle(HimaTheme.amber.opacity(0.35))
+                Image(systemName: "exclamationmark.triangle")
+                    .font(.system(size: 7))
+                    .foregroundStyle(HimaTheme.amber.opacity(0.35))
+                Text("ABS")
+                    .font(.system(size: 6.5, weight: .black))
+                    .foregroundStyle(HimaTheme.amber.opacity(0.35))
+            }
+
+            // Row B: Centered 5-segment white fuel bar with E / F labels
+            HStack(spacing: 3) {
                 Text("E")
-                    .font(.system(size: 7, weight: .black))
-                    .foregroundStyle(HimaTheme.textSecondary)
+                    .font(.system(size: 6.5, weight: .black))
+                    .foregroundStyle(.white.opacity(0.55))
                 HStack(spacing: 2) {
-                    ForEach(0..<8, id: \.self) { idx in
-                        RoundedRectangle(cornerRadius: 1)
-                            .fill(idx < litFuel ? (fuelPct <= 25 ? HimaTheme.amber : HimaTheme.safeGreen) : Color.white.opacity(0.14))
-                            .frame(width: 6.5, height: 6)
+                    ForEach(0..<5, id: \.self) { idx in
+                        Rectangle()
+                            .fill(idx < fuelBars ? Color.white : Color.white.opacity(0.16))
+                            .frame(width: 9, height: 5)
                     }
                 }
                 Text("F")
-                    .font(.system(size: 7, weight: .black))
-                    .foregroundStyle(HimaTheme.textSecondary)
-                Text("\(fuelPct)% • \(rangeKm)km")
-                    .font(.system(size: 7, weight: .bold, design: .monospaced))
-                    .foregroundStyle(.white)
+                    .font(.system(size: 6.5, weight: .black))
+                    .foregroundStyle(.white.opacity(0.55))
             }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 2.5)
-            .background(Color.white.opacity(0.05))
-            .clipShape(Capsule())
-
-            // Row 4: Odometer
-            Text("ODO \(Int(appState.motorcycleOdometerKm.rounded()).formatted()) km")
-                .font(.system(size: 7.5, weight: .bold, design: .monospaced))
-                .foregroundStyle(HimaTheme.textSecondary)
+            .padding(.bottom, 8)
         }
-        .padding(.top, 6)
-        .padding(.bottom, 10)
+        .padding(.top, 2)
     }
 
     private var connectionStatusCard: some View {

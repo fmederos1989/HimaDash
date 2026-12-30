@@ -65,7 +65,7 @@ final class RideRoute {
     var minLon: Double
     var maxLon: Double
     var pointCount: Int
-    var trackData: Data
+    @Attribute(.externalStorage) var trackData: Data
     var previewData: Data
     var colorHex: String
 

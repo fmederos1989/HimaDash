@@ -92,6 +92,9 @@ struct GarageView: View {
                                     appState.selectedTab = 0
                                     appState.showToast("Trazando ruta a \(fav.name)…")
                                     Task {
+                                        await appState.weatherService.refreshDestination(at: fav.coordinate)
+                                    }
+                                    Task {
                                         await appState.navigationEngine.calculateRoutes(
                                             to: fav.coordinate,
                                             name: fav.name,
@@ -112,8 +115,9 @@ struct GarageView: View {
                             .listRowBackground(HimaTheme.bgCard)
                         }
                         .onDelete { offsets in
-                            for idx in offsets {
-                                modelContext.delete(favorites[idx])
+                            let toDelete = offsets.map { favorites[$0] }
+                            for fav in toDelete {
+                                modelContext.delete(fav)
                             }
                             try? modelContext.save()
                             appState.showToast("Favorito eliminado")
@@ -230,8 +234,9 @@ struct GarageView: View {
                             .listRowBackground(HimaTheme.bgCard)
                         }
                         .onDelete { offsets in
-                            for idx in offsets {
-                                modelContext.delete(fuelLogs[idx])
+                            let toDelete = offsets.map { fuelLogs[$0] }
+                            for entry in toDelete {
+                                modelContext.delete(entry)
                             }
                             try? modelContext.save()
                             appState.showToast("Carga eliminada")
@@ -420,7 +425,8 @@ struct GarageView: View {
                     .keyboardType(.decimalPad)
                 Button("Cancelar", role: .cancel) {}
                 Button("Guardar") {
-                    if let val = Double(fuelPriceDraft.replacingOccurrences(of: ",", with: ".")), val > 0 {
+                    let raw = fuelPriceDraft.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")
+                    if let val = Double(raw), val.isFinite, val > 0 {
                         currentFuelPricePerLiter = val
                         appState.showToast(String(format: "Precio actualizado: $%.1f / L", val))
                     }
@@ -436,7 +442,8 @@ struct GarageView: View {
                     .keyboardType(.decimalPad)
                 Button("Cancelar", role: .cancel) {}
                 Button("Guardar") {
-                    if let val = Double(odoDraft.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")), val >= 0 {
+                    let raw = odoDraft.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")
+                    if let val = Double(raw), val.isFinite, val >= 0 {
                         appState.motorcycleOdometerKm = val
                     }
                 }
@@ -447,7 +454,16 @@ struct GarageView: View {
     private func maintenanceRow(_ item: MaintenanceItem) -> some View {
         let progress = item.progressFraction(currentOdo: appState.motorcycleOdometerKm)
         let rem = item.remainingKm(currentOdo: appState.motorcycleOdometerKm)
-        let barColor: Color = progress >= 0.9 ? HimaTheme.alertRed : (progress >= 0.7 ? HimaTheme.amber : HimaTheme.safeGreen)
+        let docColor: Color = {
+            guard let due = item.dueDate else { return HimaTheme.safeGreen }
+            let days = Calendar.current.dateComponents([.day], from: Date(), to: due).day ?? 999
+            if due < Date() { return HimaTheme.alertRed }
+            if days <= 30 { return HimaTheme.amber }
+            return HimaTheme.safeGreen
+        }()
+        let barColor: Color = item.intervalKm > 0
+            ? (progress >= 0.9 ? HimaTheme.alertRed : (progress >= 0.7 ? HimaTheme.amber : HimaTheme.safeGreen))
+            : docColor
 
         return VStack(alignment: .leading, spacing: 6) {
             HStack {
@@ -482,9 +498,13 @@ struct GarageView: View {
                     .font(.caption2)
                     .foregroundStyle(rem > 0 ? HimaTheme.textSecondary : HimaTheme.alertRed)
             } else if let due = item.dueDate {
-                Text("Vence: \(due, style: .date)")
-                    .font(.caption2)
-                    .foregroundStyle(HimaTheme.amber)
+                let isExpired = due < Date()
+                HStack(spacing: 4) {
+                    Text(isExpired ? "¡Vencido!" : "Vence:")
+                    Text(due, style: .date)
+                }
+                .font(.caption2.bold())
+                .foregroundStyle(barColor)
             }
         }
         .padding(.vertical, 4)
@@ -530,6 +550,14 @@ private struct AddFuelSheet: View {
     @FocusState private var focusedField: FuelField?
 
     private let stationPresets = ["ANCAP 95", "ANCAP 97", "AXION", "DISA"]
+
+    private var canSave: Bool {
+        guard let liters = parseNumber(litersText), liters.isFinite, liters > 0 else { return false }
+        if !odoText.trimmingCharacters(in: .whitespaces).isEmpty {
+            guard let odo = parseNumber(odoText), odo.isFinite, odo >= 0 else { return false }
+        }
+        return true
+    }
 
     var body: some View {
         NavigationStack {
@@ -626,10 +654,12 @@ private struct AddFuelSheet: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Guardar") {
                         let odo = parseNumber(odoText) ?? defaultOdo
-                        let liters = parseNumber(litersText) ?? 0
-                        let unitPrice = parseNumber(pricePerLiterText) ?? currentFuelPricePerLiter
-                        let total = parseNumber(totalPriceText) ?? (liters * unitPrice)
-                        guard liters > 0 else { return }
+                        guard odo.isFinite, odo >= 0,
+                              let liters = parseNumber(litersText), liters.isFinite, liters > 0 else { return }
+                        let parsedPrice = parseNumber(pricePerLiterText)
+                        let unitPrice = (parsedPrice?.isFinite == true && (parsedPrice ?? 0) > 0) ? (parsedPrice ?? 0) : currentFuelPricePerLiter
+                        let parsedTotal = parseNumber(totalPriceText)
+                        let total = (parsedTotal?.isFinite == true && (parsedTotal ?? 0) >= 0) ? (parsedTotal ?? 0) : (liters * unitPrice)
 
                         if unitPrice > 0 {
                             currentFuelPricePerLiter = unitPrice
@@ -653,6 +683,7 @@ private struct AddFuelSheet: View {
                     }
                     .foregroundStyle(HimaTheme.amber)
                     .fontWeight(.bold)
+                    .disabled(!canSave)
                 }
             }
             .onAppear {

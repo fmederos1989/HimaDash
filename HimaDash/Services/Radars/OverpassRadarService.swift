@@ -35,6 +35,7 @@ actor OverpassRadarService {
 
     private struct OverpassResponse: Decodable {
         let elements: [OverpassElement]
+        let remark: String?
     }
 
     private struct OverpassElement: Decodable {
@@ -80,7 +81,13 @@ actor OverpassRadarService {
                     continue
                 }
                 let decoded = try JSONDecoder().decode(OverpassResponse.self, from: data)
+                if decoded.elements.isEmpty, let remark = decoded.remark, !remark.isEmpty {
+                    lastError = remark
+                    continue
+                }
                 return Self.mapElements(decoded.elements)
+            } catch is CancellationError {
+                throw CancellationError()
             } catch {
                 lastError = error.localizedDescription
             }

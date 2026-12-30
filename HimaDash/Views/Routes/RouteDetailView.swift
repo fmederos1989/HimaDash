@@ -32,21 +32,35 @@ private struct SpeedColoredRouteMap: UIViewRepresentable {
         if !context.coordinator.loaded && points.count >= 2 {
             context.coordinator.loaded = true
             var unionRect = MKMapRect.null
+            var overlays: [SpeedSegmentPolyline] = []
 
-            // Group contiguous points into speed buckets for smooth rendering
-            var start = 0
-            while start < points.count - 1 {
-                let speed = points[start].speedKmh
-                let color = Self.color(forSpeedKmh: speed)
-                let end = min(points.count - 1, start + 6)
-                var coords = points[start...end].map { $0.clCoordinate }
-                let poly = SpeedSegmentPolyline(coordinates: &coords, count: coords.count)
-                poly.segmentColor = color
-                map.addOverlay(poly, level: .aboveRoads)
+            var currentBucket = Self.bucket(forSpeedKmh: points[0].speedKmh)
+            var bucketCoords: [CLLocationCoordinate2D] = [points[0].clCoordinate]
+
+            func flushSegment(bucket: Int, coords: [CLLocationCoordinate2D]) {
+                guard coords.count >= 2 else { return }
+                var mutable = coords
+                let poly = SpeedSegmentPolyline(coordinates: &mutable, count: mutable.count)
+                poly.segmentColor = Self.color(forBucket: bucket)
+                overlays.append(poly)
                 unionRect = unionRect.isNull ? poly.boundingMapRect : unionRect.union(poly.boundingMapRect)
-                start = end
             }
 
+            for i in 1..<points.count {
+                let pt = points[i]
+                let b = Self.bucket(forSpeedKmh: pt.speedKmh)
+                bucketCoords.append(pt.clCoordinate)
+                if b != currentBucket || bucketCoords.count >= 200 {
+                    flushSegment(bucket: currentBucket, coords: bucketCoords)
+                    currentBucket = b
+                    bucketCoords = [pt.clCoordinate]
+                }
+            }
+            flushSegment(bucket: currentBucket, coords: bucketCoords)
+
+            if !overlays.isEmpty {
+                map.addOverlays(overlays, level: .aboveRoads)
+            }
             if !unionRect.isNull {
                 map.setVisibleMapRect(unionRect, edgePadding: UIEdgeInsets(top: 32, left: 28, bottom: 32, right: 28), animated: false)
             }
@@ -68,11 +82,24 @@ private struct SpeedColoredRouteMap: UIViewRepresentable {
         }
     }
 
+    static func bucket(forSpeedKmh speed: Double) -> Int {
+        if speed < 40 { return 0 }  // Green city
+        if speed < 85 { return 1 }  // Amber cruise
+        if speed < 115 { return 2 } // Orange fast
+        return 3                    // Red top speed
+    }
+
+    static func color(forBucket bucket: Int) -> UIColor {
+        switch bucket {
+        case 0: return UIColor(hex: "#30D158")
+        case 1: return UIColor(hex: "#F5A623")
+        case 2: return UIColor(hex: "#FF9500")
+        default: return UIColor(hex: "#FF3B30")
+        }
+    }
+
     static func color(forSpeedKmh speed: Double) -> UIColor {
-        if speed < 40 { return UIColor(hex: "#30D158") }       // Green city
-        if speed < 85 { return UIColor(hex: "#F5A623") }       // Amber cruise
-        if speed < 115 { return UIColor(hex: "#FF9500") }      // Orange fast
-        return UIColor(hex: "#FF3B30")                          // Red top speed
+        color(forBucket: bucket(forSpeedKmh: speed))
     }
 
     final class Coordinator: NSObject, MKMapViewDelegate {
@@ -264,6 +291,13 @@ struct RouteDetailView: View {
         .onAppear {
             loadPointsAndSamples()
         }
+        .task(id: route.id) {
+            await Task.yield()
+            let url = try? GPXService.writeTemporaryGPXFile(for: route)
+            if !Task.isCancelled {
+                exportedGPXURL = url
+            }
+        }
     }
 
     private func loadPointsAndSamples() {
@@ -288,7 +322,6 @@ struct RouteDetailView: View {
             }
         }
         samples = built
-        exportedGPXURL = try? GPXService.writeTemporaryGPXFile(for: route)
     }
 
     private func detailStat(title: String, value: String) -> some View {

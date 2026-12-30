@@ -16,7 +16,7 @@ final class BackgroundTileMapRenderer {
     var cameraMarkers: [(coord: CLLocationCoordinate2D, limit: Int?, colorHex: String)] = []
 
     init() {
-        let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first!
+        let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first ?? FileManager.default.temporaryDirectory
         diskDir = caches.appendingPathComponent("OSMTiles", isDirectory: true)
         try? FileManager.default.createDirectory(at: diskDir, withIntermediateDirectories: true)
         memoryCache.countLimit = 120

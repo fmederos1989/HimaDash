@@ -73,8 +73,13 @@ final class SafetyService: ObservableObject {
         }
     }
 
+    deinit {
+        countdownTimer?.invalidate()
+        motionManager.stopAccelerometerUpdates()
+    }
+
     func startMonitoring() {
-        guard motionManager.isAccelerometerAvailable else { return }
+        guard motionManager.isAccelerometerAvailable, !motionManager.isAccelerometerActive else { return }
         motionManager.accelerometerUpdateInterval = 0.2
         motionManager.startAccelerometerUpdates(to: .main) { [weak self] data, _ in
             guard let self, let acc = data?.acceleration else { return }

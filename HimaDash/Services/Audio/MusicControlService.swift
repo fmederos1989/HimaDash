@@ -8,9 +8,35 @@ final class MusicControlService: ObservableObject {
     @Published var currentArtist: String = ""
 
     private let player = MPMusicPlayerController.systemMusicPlayer
+    private var observers: [NSObjectProtocol] = []
 
     init() {
+        player.beginGeneratingPlaybackNotifications()
+        let center = NotificationCenter.default
+        observers.append(center.addObserver(
+            forName: .MPMusicPlayerControllerPlaybackStateDidChange,
+            object: player,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.refreshNowPlaying()
+            }
+        })
+        observers.append(center.addObserver(
+            forName: .MPMusicPlayerControllerNowPlayingItemDidChange,
+            object: player,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.refreshNowPlaying()
+            }
+        })
         refreshNowPlaying()
+    }
+
+    deinit {
+        player.endGeneratingPlaybackNotifications()
+        observers.forEach { NotificationCenter.default.removeObserver($0) }
     }
 
     func refreshNowPlaying() {

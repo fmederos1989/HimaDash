@@ -29,6 +29,29 @@ enum RadarProximityEvaluator {
         return max(baseWarningMeters, speedMps * 24.0)
     }
 
+    private static func severityRank(_ severity: AlertSeverity) -> Int {
+        switch severity {
+        case .overspeed: return 2
+        case .imminent: return 1
+        case .early: return 0
+        }
+    }
+
+    private static func isHigherPriority(_ lhs: ActiveRadarAlert, than rhs: ActiveRadarAlert) -> Bool {
+        if lhs.isOverspeeding != rhs.isOverspeeding {
+            return lhs.isOverspeeding
+        }
+        if lhs.kind.isEnforcedSpeedAlert != rhs.kind.isEnforcedSpeedAlert {
+            return lhs.kind.isEnforcedSpeedAlert
+        }
+        let lRank = severityRank(lhs.severity)
+        let rRank = severityRank(rhs.severity)
+        if lRank != rRank {
+            return lRank > rRank
+        }
+        return lhs.distanceMeters < rhs.distanceMeters
+    }
+
     static func evaluate(
         riderLocation: CLLocationCoordinate2D,
         riderCourseDegrees: Double,
@@ -46,7 +69,6 @@ enum RadarProximityEvaluator {
         let routeFilterActive = (riderRouteProgress?.closestDistanceMeters ?? .infinity) <= 70.0
 
         var bestAlert: ActiveRadarAlert?
-        var bestDistance = Double.infinity
         var nearestAny = Double.infinity
 
         for cam in cameras where cam.isEnabled && !ignoredCameraIDs.contains(cam.id) {
@@ -61,51 +83,49 @@ enum RadarProximityEvaluator {
                 to: camCoord
             )
 
-            // Direction & ahead filtering
-            if riderSpeedKmh >= 5.0 {
-                if rel.forward <= config.passedBehindThresholdMeters {
+            if let camDir = cam.directionDegrees {
+                let dirDiff = GeoMath.angularDifference(riderCourseDegrees, camDir)
+                if dirDiff > config.maxCameraDirectionDiffDegrees {
                     continue
-                }
-                if dist > 40.0 {
-                    let bearingToCam = GeoMath.bearingDegrees(
-                        fromLat: riderLocation.latitude, fromLon: riderLocation.longitude,
-                        toLat: cam.latitude, toLon: cam.longitude
-                    )
-                    let coneDiff = GeoMath.angularDifference(riderCourseDegrees, bearingToCam)
-                    if coneDiff > config.maxForwardConeDegrees {
-                        continue
-                    }
-                    if dist <= 120.0 && rel.lateral > config.maxCloseLateralMeters {
-                        continue
-                    }
-                } else {
-                    if rel.lateral > config.maxCloseLateralMeters {
-                        continue
-                    }
-                }
-                if let camDir = cam.directionDegrees {
-                    let dirDiff = GeoMath.angularDifference(riderCourseDegrees, camDir)
-                    if dirDiff > config.maxCameraDirectionDiffDegrees {
-                        continue
-                    }
-                }
-            } else {
-                if rel.forward < -10.0 {
-                    continue
-                }
-                if let camDir = cam.directionDegrees {
-                    let dirDiff = GeoMath.angularDifference(riderCourseDegrees, camDir)
-                    if dirDiff > config.maxCameraDirectionDiffDegrees {
-                        continue
-                    }
                 }
             }
 
-            // Active route corridor filtering (only when rider is actually on the active route)
-            if routeFilterActive, let riderProg = riderRouteProgress, dist <= warningRadius {
+            // Active route corridor filtering (evaluated before the straight-line cone so cameras
+            // around curves stay visible and off-route cameras beyond warningRadius never pollute nearestAny)
+            if routeFilterActive, let riderProg = riderRouteProgress {
+                if riderSpeedKmh >= 5.0 && dist < 35.0 && rel.forward <= config.passedBehindThresholdMeters {
+                    continue
+                }
+                if riderSpeedKmh < 5.0 && rel.forward < -10.0 {
+                    continue
+                }
                 let camRoute = GeoMath.remainingDistanceAlongPolyline(from: camCoord, polyline: routeCoordinates)
                 guard camRoute.closestDistanceMeters <= config.routeCorridorMeters,
                       camRoute.remainingMeters <= riderProg.remainingMeters + 15.0 else {
+                    continue
+                }
+            } else {
+                // Direction & ahead filtering when riding free (no active route)
+                if riderSpeedKmh >= 5.0 {
+                    if rel.forward <= config.passedBehindThresholdMeters {
+                        continue
+                    }
+                    if dist > 40.0 {
+                        let bearingToCam = GeoMath.bearingDegrees(
+                            fromLat: riderLocation.latitude, fromLon: riderLocation.longitude,
+                            toLat: cam.latitude, toLon: cam.longitude
+                        )
+                        let coneDiff = GeoMath.angularDifference(riderCourseDegrees, bearingToCam)
+                        if coneDiff > config.maxForwardConeDegrees {
+                            continue
+                        }
+                        if dist <= 120.0 && rel.lateral > config.maxCloseLateralMeters {
+                            continue
+                        }
+                    } else if rel.lateral > config.maxCloseLateralMeters {
+                        continue
+                    }
+                } else if rel.forward < -10.0 {
                     continue
                 }
             }
@@ -116,34 +136,38 @@ enum RadarProximityEvaluator {
             }
             guard dist <= warningRadius else { continue }
 
-            if dist < bestDistance {
-                bestDistance = dist
-                let isOverspeed: Bool
-                if let limit = cam.speedLimitKmh {
-                    isOverspeed = riderSpeedKmh > (Double(limit) + config.overspeedToleranceKmh)
-                } else {
-                    isOverspeed = false
-                }
+            let isOverspeed: Bool
+            if let limit = cam.speedLimitKmh {
+                isOverspeed = riderSpeedKmh > (Double(limit) + config.overspeedToleranceKmh)
+            } else {
+                isOverspeed = false
+            }
 
-                let severity: AlertSeverity
-                if isOverspeed {
-                    severity = .overspeed
-                } else if dist <= config.imminentMeters {
-                    severity = .imminent
-                } else {
-                    severity = .early
-                }
+            let severity: AlertSeverity
+            if isOverspeed {
+                severity = .overspeed
+            } else if dist <= config.imminentMeters {
+                severity = .imminent
+            } else {
+                severity = .early
+            }
 
-                bestAlert = ActiveRadarAlert(
-                    cameraID: cam.id,
-                    name: cam.name,
-                    kind: cam.kind,
-                    distanceMeters: dist,
-                    speedLimitKmh: cam.speedLimitKmh,
-                    currentSpeedKmh: riderSpeedKmh,
-                    isOverspeeding: isOverspeed,
-                    severity: severity
-                )
+            let candidateAlert = ActiveRadarAlert(
+                cameraID: cam.id,
+                name: cam.name,
+                kind: cam.kind,
+                distanceMeters: dist,
+                speedLimitKmh: cam.speedLimitKmh,
+                currentSpeedKmh: riderSpeedKmh,
+                isOverspeeding: isOverspeed,
+                severity: severity
+            )
+            if let currentBest = bestAlert {
+                if isHigherPriority(candidateAlert, than: currentBest) {
+                    bestAlert = candidateAlert
+                }
+            } else {
+                bestAlert = candidateAlert
             }
         }
 
@@ -232,6 +256,8 @@ final class RadarAlertEngine: ObservableObject {
         cameras: [SpeedCamera],
         routeCoordinates: [CLLocationCoordinate2D] = []
     ) {
+        guard location.horizontalAccuracy >= 0, location.horizontalAccuracy <= 65.0 else { return }
+
         let candidates = cameras.map {
             CameraCandidate(
                 id: $0.id,
@@ -244,11 +270,11 @@ final class RadarAlertEngine: ObservableObject {
                 isEnabled: $0.isEnabled
             )
         }
-        let candidatesByID = Dictionary(uniqueKeysWithValues: candidates.map { ($0.id, $0) })
+        let candidatesByID = Dictionary(candidates.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
 
-        // Prune passedCameras older than 45s or farther than 150m away
+        // Prune passedCameras older than 180s or farther than 150m away
         passedCameras = passedCameras.filter { id, passedAt in
-            guard location.timestamp.timeIntervalSince(passedAt) <= 45.0,
+            guard location.timestamp.timeIntervalSince(passedAt) <= 180.0,
                   let cam = candidatesByID[id] else {
                 return false
             }
@@ -260,6 +286,7 @@ final class RadarAlertEngine: ObservableObject {
         }
 
         // Detect cameras we just passed
+        var newlyPassedSectionIDs: [UUID] = []
         var trackedIDs = Set(closestApproachedMeters.keys)
         if let activeID = activeAlert?.cameraID {
             trackedIDs.insert(activeID)
@@ -284,6 +311,9 @@ final class RadarAlertEngine: ObservableObject {
                 passedCameras[id] = location.timestamp
                 closestApproachedMeters.removeValue(forKey: id)
                 announcedStages.removeValue(forKey: id)
+                if cam.kind == .sectionRadar {
+                    newlyPassedSectionIDs.append(id)
+                }
             }
         }
 
@@ -306,12 +336,13 @@ final class RadarAlertEngine: ObservableObject {
             closestApproachedMeters[alert.cameraID] = min(prevMin, alert.distanceMeters)
         }
 
-        // Prune announcedStages & closestApproachedMeters for cameras no longer near warning radius
+        // Prune announcedStages & closestApproachedMeters using a stable threshold so brief
+        // alert dropouts do not wipe already-announced stages and re-trigger duplicate speech.
         let warningRadius = RadarProximityEvaluator.adaptiveWarningRadius(
             speedKmh: speedKmh,
             baseWarningMeters: config.baseWarningMeters
         )
-        let keepThreshold = result.alert == nil ? 200.0 : (warningRadius + 200.0)
+        let keepThreshold = warningRadius + 250.0
         let staleIDs = Set(announcedStages.keys).union(closestApproachedMeters.keys).filter { id in
             guard let cam = candidatesByID[id] else { return true }
             let dist = GeoMath.haversineDistance(
@@ -325,8 +356,19 @@ final class RadarAlertEngine: ObservableObject {
             closestApproachedMeters.removeValue(forKey: id)
         }
 
-        // Track live average speed when entering a section-radar zone (e.g. MTOP Interbalnearia)
-        if let alert = result.alert, alert.kind == .sectionRadar, alert.distanceMeters < 180, activeSectionID == nil {
+        // Track live average speed for section-radar zones (e.g. MTOP Interbalnearia)
+        if let passedSecID = newlyPassedSectionIDs.first {
+            if let currentSecID = activeSectionID, passedSecID != currentSecID, sectionDistanceMeters > 200 {
+                clearSectionState()
+            } else if activeSectionID == nil, let cam = candidatesByID[passedSecID] {
+                activeSectionID = cam.id
+                activeSectionLimitKmh = cam.speedLimitKmh
+                activeSectionName = cam.name
+                sectionEntryTime = location.timestamp
+                sectionDistanceMeters = 0
+                sectionLastLocation = location
+            }
+        } else if let alert = result.alert, alert.kind == .sectionRadar, alert.distanceMeters < 40, activeSectionID == nil {
             activeSectionID = alert.cameraID
             activeSectionLimitKmh = alert.speedLimitKmh
             activeSectionName = alert.name
@@ -344,13 +386,8 @@ final class RadarAlertEngine: ObservableObject {
             if elapsed >= 2.0 {
                 activeSectionAvgSpeedKmh = (sectionDistanceMeters / elapsed) * 3.6
             }
-            if sectionDistanceMeters >= 2000 || elapsed >= 180 {
-                activeSectionID = nil
-                activeSectionAvgSpeedKmh = nil
-                activeSectionLimitKmh = nil
-                activeSectionName = nil
-                sectionEntryTime = nil
-                sectionLastLocation = nil
+            if sectionDistanceMeters >= 5000 || elapsed >= 300 {
+                clearSectionState()
             }
         }
 
@@ -360,10 +397,22 @@ final class RadarAlertEngine: ObservableObject {
 
         var stages = announcedStages[alert.cameraID] ?? []
         if !stages.contains(alert.severity) {
-            stages.insert(alert.severity)
-            announcedStages[alert.cameraID] = stages
-            voiceService?.announceRadarAlert(alert)
+            let didAnnounce = (voiceService == nil) || (voiceService?.announceRadarAlert(alert) == true)
+            if didAnnounce {
+                stages.insert(alert.severity)
+                announcedStages[alert.cameraID] = stages
+            }
         }
+    }
+
+    private func clearSectionState() {
+        activeSectionID = nil
+        activeSectionAvgSpeedKmh = nil
+        activeSectionLimitKmh = nil
+        activeSectionName = nil
+        sectionEntryTime = nil
+        sectionDistanceMeters = 0
+        sectionLastLocation = nil
     }
 
     func countRadars(along coords: [CLLocationCoordinate2D], cameras: [SpeedCamera]) -> Int {
@@ -387,5 +436,6 @@ final class RadarAlertEngine: ObservableObject {
         closestApproachedMeters.removeAll()
         passedCameras.removeAll()
         activeAlert = nil
+        clearSectionState()
     }
 }
