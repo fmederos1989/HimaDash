@@ -1,22 +1,219 @@
 import Foundation
 import CoreLocation
+import UIKit
+
+struct CourseHeadingResolver {
+    private(set) var resolvedHeadingDegrees: Double = 0
+    private(set) var hasTravelHeading: Bool = false
+    private(set) var lastTravelHeadingAt: Date?
+    private var hasAnyHeading: Bool = false
+    private var anchorCoordinate: CLLocationCoordinate2D?
+    private var anchorTimestamp: Date?
+    var travelHeadingRetentionSeconds: TimeInterval = 180.0
+
+    static func normalizeDegrees(_ degrees: Double) -> Double {
+        guard degrees.isFinite else { return 0 }
+        let normalized = degrees.truncatingRemainder(dividingBy: 360.0)
+        return normalized >= 0 ? normalized : normalized + 360.0
+    }
+
+    static func shortestSignedDelta(from: Double, to: Double) -> Double {
+        guard from.isFinite, to.isFinite else { return 0 }
+        let raw = (to - from).truncatingRemainder(dividingBy: 360.0)
+        if raw > 180.0 { return raw - 360.0 }
+        if raw < -180.0 { return raw + 360.0 }
+        return raw
+    }
+
+    private static func blendHeading(current: Double, target: Double, alpha: Double) -> Double {
+        normalizeDegrees(current + shortestSignedDelta(from: current, to: target) * alpha)
+    }
+
+    static func initialRouteBearing(along coordinates: [CLLocationCoordinate2D]) -> Double? {
+        guard coordinates.count >= 2 else { return nil }
+        let start = coordinates[0]
+        guard start.latitude.isFinite, start.longitude.isFinite else { return nil }
+        var candidate: CLLocationCoordinate2D?
+        for coord in coordinates.dropFirst() {
+            guard coord.latitude.isFinite, coord.longitude.isFinite else { continue }
+            if GeoMath.haversineDistance(start, coord) >= 5.0 {
+                candidate = coord
+                break
+            }
+            if candidate == nil {
+                candidate = coord
+            }
+        }
+        guard let target = candidate else { return nil }
+        let bearing = GeoMath.bearingDegrees(from: start, to: target)
+        guard bearing.isFinite else { return nil }
+        return normalizeDegrees(bearing)
+    }
+
+    mutating func alignToRouteIfStationary(
+        coordinates: [CLLocationCoordinate2D],
+        speedKmh: Double,
+        at now: Date = Date()
+    ) -> Double? {
+        guard speedKmh < 5.0, let bearing = Self.initialRouteBearing(along: coordinates) else {
+            return nil
+        }
+        resolvedHeadingDegrees = bearing
+        hasTravelHeading = true
+        hasAnyHeading = true
+        lastTravelHeadingAt = now
+        return resolvedHeadingDegrees
+    }
+
+    mutating func resetForSimulation(initialBearing: Double? = nil, at now: Date = Date()) {
+        anchorCoordinate = nil
+        anchorTimestamp = nil
+        if let initialBearing, initialBearing.isFinite {
+            resolvedHeadingDegrees = Self.normalizeDegrees(initialBearing)
+            hasTravelHeading = true
+            hasAnyHeading = true
+            lastTravelHeadingAt = now
+        }
+    }
+
+    mutating func resetAfterSimulation() {
+        anchorCoordinate = nil
+        anchorTimestamp = nil
+        hasTravelHeading = false
+        lastTravelHeadingAt = nil
+    }
+
+    mutating func ingestLocation(
+        coordinate: CLLocationCoordinate2D,
+        horizontalAccuracy: Double,
+        speedKmh: Double,
+        course: Double,
+        courseAccuracy: Double,
+        isSimulating: Bool,
+        at timestamp: Date
+    ) -> Double {
+        if isSimulating {
+            if course >= 0 && course.isFinite {
+                resolvedHeadingDegrees = Self.normalizeDegrees(course)
+                hasTravelHeading = true
+                hasAnyHeading = true
+                lastTravelHeadingAt = timestamp
+            }
+            return resolvedHeadingDegrees
+        }
+
+        let goodPosition = horizontalAccuracy >= 0 && horizontalAccuracy <= 30.0
+        let courseValid = course >= 0 && course.isFinite && (courseAccuracy < 0 || courseAccuracy <= 45.0)
+        if courseValid && speedKmh >= 4.0 {
+            let target = Self.normalizeDegrees(course)
+            if hasTravelHeading && hasAnyHeading {
+                let diff = abs(Self.shortestSignedDelta(from: resolvedHeadingDegrees, to: target))
+                let alpha: Double = (diff >= 25.0 || speedKmh >= 25.0) ? 0.72 : 0.45
+                resolvedHeadingDegrees = Self.blendHeading(current: resolvedHeadingDegrees, target: target, alpha: alpha)
+            } else {
+                resolvedHeadingDegrees = target
+            }
+            hasTravelHeading = true
+            hasAnyHeading = true
+            lastTravelHeadingAt = timestamp
+            if goodPosition {
+                anchorCoordinate = coordinate
+                anchorTimestamp = timestamp
+            }
+            return resolvedHeadingDegrees
+        }
+
+        if goodPosition {
+            if let anchor = anchorCoordinate, let anchorTime = anchorTimestamp {
+                let dt = timestamp.timeIntervalSince(anchorTime)
+                let dist = GeoMath.haversineDistance(anchor, coordinate)
+                let minDisplacement = max(5.0, min(14.0, horizontalAccuracy * 0.5))
+                if dt > 0 && dt <= 20.0 && dist >= minDisplacement {
+                    let impliedSpeedKmh = (dist / dt) * 3.6
+                    if (speedKmh >= 3.0 || impliedSpeedKmh >= 2.5) && impliedSpeedKmh <= 260.0 {
+                        let derived = Self.normalizeDegrees(GeoMath.bearingDegrees(from: anchor, to: coordinate))
+                        if hasTravelHeading && hasAnyHeading {
+                            let diff = abs(Self.shortestSignedDelta(from: resolvedHeadingDegrees, to: derived))
+                            let alpha: Double = diff >= 25.0 ? 0.75 : 0.55
+                            resolvedHeadingDegrees = Self.blendHeading(current: resolvedHeadingDegrees, target: derived, alpha: alpha)
+                        } else {
+                            resolvedHeadingDegrees = derived
+                        }
+                        hasTravelHeading = true
+                        hasAnyHeading = true
+                        lastTravelHeadingAt = timestamp
+                        anchorCoordinate = coordinate
+                        anchorTimestamp = timestamp
+                        return resolvedHeadingDegrees
+                    }
+                } else if dt < 0 || dt > 20.0 || (speedKmh < 1.5 && dist < 3.0 && dt >= 3.0) {
+                    anchorCoordinate = coordinate
+                    anchorTimestamp = timestamp
+                }
+            } else {
+                anchorCoordinate = coordinate
+                anchorTimestamp = timestamp
+            }
+        }
+
+        return resolvedHeadingDegrees
+    }
+
+    mutating func ingestCompassHeading(
+        headingDegrees: Double,
+        headingAccuracy: Double,
+        speedKmh: Double,
+        isNavigating: Bool,
+        isSimulating: Bool,
+        at now: Date
+    ) -> Double? {
+        guard !isSimulating,
+              headingDegrees >= 0 && headingDegrees.isFinite,
+              headingAccuracy >= 0 && headingAccuracy <= 30.0,
+              speedKmh < 2.5 else {
+            return nil
+        }
+        if isNavigating && hasTravelHeading {
+            return nil
+        }
+        if hasTravelHeading, let lastTravel = lastTravelHeadingAt {
+            let elapsed = now.timeIntervalSince(lastTravel)
+            if elapsed >= 0 && elapsed < travelHeadingRetentionSeconds {
+                return nil
+            }
+            hasTravelHeading = false
+        }
+        let target = Self.normalizeDegrees(headingDegrees)
+        if hasAnyHeading {
+            resolvedHeadingDegrees = Self.blendHeading(current: resolvedHeadingDegrees, target: target, alpha: 0.35)
+        } else {
+            resolvedHeadingDegrees = target
+            hasAnyHeading = true
+        }
+        return resolvedHeadingDegrees
+    }
+}
 
 @MainActor
 final class LocationEngine: NSObject, ObservableObject, CLLocationManagerDelegate {
     @Published var currentLocation: CLLocation?
     @Published var speedKmh: Double = 0
     @Published var courseDegrees: Double = 0
+    @Published private(set) var hasReliableTravelHeading: Bool = false
     @Published var altitudeMeters: Double = 0
     @Published var horizontalAccuracy: Double = 999
     @Published var authorizationStatus: CLAuthorizationStatus = .notDetermined
     @Published var isSimulating: Bool = false
     @Published var simulationProgress: Double = 0
 
+    var isNavigationActive: Bool = false
     var onLocationUpdate: ((CLLocation) -> Void)?
 
     private let manager = CLLocationManager()
     private var isBackgroundEnabled = false
     private var lastRealLocation: CLLocation?
+    private var headingResolver = CourseHeadingResolver()
+    private var orientationObserver: NSObjectProtocol?
 
     // Simulation state
     private var simPoints: [CLLocationCoordinate2D] = []
@@ -33,6 +230,51 @@ final class LocationEngine: NSObject, ObservableObject, CLLocationManagerDelegat
         manager.distanceFilter = kCLDistanceFilterNone
         manager.pausesLocationUpdatesAutomatically = false
         authorizationStatus = manager.authorizationStatus
+        syncHeadingOrientation()
+        orientationObserver = NotificationCenter.default.addObserver(
+            forName: UIDevice.orientationDidChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                self?.syncHeadingOrientation()
+            }
+        }
+    }
+
+    deinit {
+        if let orientationObserver {
+            NotificationCenter.default.removeObserver(orientationObserver)
+        }
+    }
+
+    private func syncHeadingOrientation() {
+        let orientation = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .first(where: { $0.activationState == .foregroundActive })?
+            .interfaceOrientation
+            ?? UIApplication.shared.connectedScenes
+                .compactMap { $0 as? UIWindowScene }
+                .first?
+                .interfaceOrientation
+            ?? .portrait
+        switch orientation {
+        case .landscapeLeft:
+            manager.headingOrientation = .landscapeRight
+        case .landscapeRight:
+            manager.headingOrientation = .landscapeLeft
+        case .portraitUpsideDown:
+            manager.headingOrientation = .portraitUpsideDown
+        default:
+            manager.headingOrientation = .portrait
+        }
+    }
+
+    func alignHeadingToRouteIfStationary(_ coordinates: [CLLocationCoordinate2D]) {
+        if let aligned = headingResolver.alignToRouteIfStationary(coordinates: coordinates, speedKmh: speedKmh) {
+            courseDegrees = aligned
+            hasReliableTravelHeading = headingResolver.hasTravelHeading
+        }
     }
 
     func requestPermissionAndStart() {
@@ -42,6 +284,7 @@ final class LocationEngine: NSObject, ObservableObject, CLLocationManagerDelegat
         case .notDetermined:
             manager.requestWhenInUseAuthorization()
         case .authorizedWhenInUse, .authorizedAlways:
+            syncHeadingOrientation()
             manager.startUpdatingLocation()
             manager.startUpdatingHeading()
         default:
@@ -71,6 +314,7 @@ final class LocationEngine: NSObject, ObservableObject, CLLocationManagerDelegat
         Task { @MainActor in
             self.authorizationStatus = status
             if status == .authorizedWhenInUse || status == .authorizedAlways {
+                self.syncHeadingOrientation()
                 self.manager.startUpdatingLocation()
                 self.manager.startUpdatingHeading()
                 if self.isBackgroundEnabled {
@@ -94,10 +338,20 @@ final class LocationEngine: NSObject, ObservableObject, CLLocationManagerDelegat
     nonisolated func locationManager(_ manager: CLLocationManager, didUpdateHeading newHeading: CLHeading) {
         let heading = newHeading.trueHeading >= 0 ? newHeading.trueHeading : newHeading.magneticHeading
         let accuracy = newHeading.headingAccuracy
+        let timestamp = newHeading.timestamp
         Task { @MainActor in
             guard !self.isSimulating else { return }
-            if self.speedKmh < 5.0 && heading >= 0 && accuracy >= 0 {
-                self.courseDegrees = heading
+            let updated = self.headingResolver.ingestCompassHeading(
+                headingDegrees: heading,
+                headingAccuracy: accuracy,
+                speedKmh: self.speedKmh,
+                isNavigating: self.isNavigationActive,
+                isSimulating: self.isSimulating,
+                at: timestamp
+            )
+            self.hasReliableTravelHeading = self.headingResolver.hasTravelHeading
+            if let updated {
+                self.courseDegrees = updated
             }
         }
     }
@@ -129,9 +383,16 @@ final class LocationEngine: NSObject, ObservableObject, CLLocationManagerDelegat
         if !isSimulating {
             lastRealLocation = location
         }
-        if location.course >= 0 && location.course.isFinite && speedKmh >= 5.0 && (location.courseAccuracy < 0 || location.courseAccuracy <= 45.0) {
-            courseDegrees = location.course
-        }
+        courseDegrees = headingResolver.ingestLocation(
+            coordinate: location.coordinate,
+            horizontalAccuracy: location.horizontalAccuracy,
+            speedKmh: speedKmh,
+            course: location.course,
+            courseAccuracy: location.courseAccuracy,
+            isSimulating: isSimulating,
+            at: location.timestamp
+        )
+        hasReliableTravelHeading = headingResolver.hasTravelHeading
         onLocationUpdate?(location)
     }
 
@@ -168,6 +429,10 @@ final class LocationEngine: NSObject, ObservableObject, CLLocationManagerDelegat
         isSimulating = true
         simulationProgress = 0
 
+        let initialBearing = CourseHeadingResolver.initialRouteBearing(along: dense)
+        headingResolver.resetForSimulation(initialBearing: initialBearing)
+        hasReliableTravelHeading = headingResolver.hasTravelHeading
+
         emitSimulatedTick()
         simTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in
@@ -181,6 +446,7 @@ final class LocationEngine: NSObject, ObservableObject, CLLocationManagerDelegat
     }
 
     func stopSimulation() {
+        let wasSimulating = isSimulating
         simTimer?.invalidate()
         simTimer = nil
         isSimulating = false
@@ -188,6 +454,10 @@ final class LocationEngine: NSObject, ObservableObject, CLLocationManagerDelegat
         simPoints.removeAll()
         simIndex = 0
         simulationProgress = 0
+        if wasSimulating {
+            headingResolver.resetAfterSimulation()
+            hasReliableTravelHeading = false
+        }
     }
 
     private func emitSimulatedTick() {

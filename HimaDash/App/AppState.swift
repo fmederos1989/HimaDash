@@ -142,8 +142,14 @@ final class AppState: ObservableObject {
             self?.locationEngine.currentLocation?.coordinate
         }
 
-        navigationEngine.$isNavigating.dropFirst().sink { [weak self] _ in
-            self?.syncBackgroundLocationTracking()
+        locationEngine.isNavigationActive = navigationEngine.isNavigating
+        navigationEngine.$isNavigating.dropFirst().sink { [weak self] isNav in
+            guard let self else { return }
+            self.syncBackgroundLocationTracking()
+            self.locationEngine.isNavigationActive = isNav
+            if isNav {
+                self.locationEngine.alignHeadingToRouteIfStationary(self.navigationEngine.activeRouteCoordinates)
+            }
         }.store(in: &cancellables)
         recorder.$isRecording.dropFirst().sink { [weak self] _ in
             self?.syncBackgroundLocationTracking()

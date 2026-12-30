@@ -557,4 +557,151 @@ final class AppSubsystemsTests: XCTestCase {
         XCTAssertEqual(update?.version, "1.0.26")
         XCTAssertEqual(update?.buildVersion, "26")
     }
+
+    // MARK: - Course Heading Resolver
+
+    func testCourseHeadingResolverDerivesBearingWhenGPSCourseMissing() {
+        var resolver = CourseHeadingResolver()
+        let t0 = Date(timeIntervalSince1970: 1_700_000_000)
+        let p0 = CLLocationCoordinate2D(latitude: -34.9011, longitude: -56.1645)
+
+        // First fix sets anchor
+        _ = resolver.ingestLocation(
+            coordinate: p0,
+            horizontalAccuracy: 5.0,
+            speedKmh: 10.0,
+            course: -1.0,
+            courseAccuracy: -1.0,
+            isSimulating: false,
+            at: t0
+        )
+        XCTAssertFalse(resolver.hasTravelHeading)
+
+        // Second fix 8m East with missing course derives ~90°
+        let p1 = GeoMath.offsetCoordinate(from: p0, distanceMeters: 8.0, bearingDegrees: 90.0)
+        let h1 = resolver.ingestLocation(
+            coordinate: p1,
+            horizontalAccuracy: 5.0,
+            speedKmh: 10.0,
+            course: -1.0,
+            courseAccuracy: -1.0,
+            isSimulating: false,
+            at: t0.addingTimeInterval(2.0)
+        )
+        XCTAssertTrue(resolver.hasTravelHeading)
+        XCTAssertLessThan(GeoMath.angularDifference(h1, 90.0), 3.0)
+
+        // Third fix 10m North rotates heading decisively toward 0°
+        let p2 = GeoMath.offsetCoordinate(from: p1, distanceMeters: 10.0, bearingDegrees: 0.0)
+        let h2 = resolver.ingestLocation(
+            coordinate: p2,
+            horizontalAccuracy: 5.0,
+            speedKmh: 12.0,
+            course: -1.0,
+            courseAccuracy: -1.0,
+            isSimulating: false,
+            at: t0.addingTimeInterval(4.0)
+        )
+        XCTAssertLessThan(GeoMath.angularDifference(h2, 0.0), 30.0)
+    }
+
+    func testCourseHeadingResolverBlocksNoisyCompassAtRedLightAndWhileNavigating() {
+        var resolver = CourseHeadingResolver()
+        let t0 = Date(timeIntervalSince1970: 1_700_000_000)
+        let p0 = CLLocationCoordinate2D(latitude: -34.9011, longitude: -56.1645)
+
+        let h0 = resolver.ingestLocation(
+            coordinate: p0,
+            horizontalAccuracy: 5.0,
+            speedKmh: 40.0,
+            course: 90.0,
+            courseAccuracy: 8.0,
+            isSimulating: false,
+            at: t0
+        )
+        XCTAssertEqual(h0, 90.0, accuracy: 0.01)
+        XCTAssertTrue(resolver.hasTravelHeading)
+
+        // Poor compass accuracy always ignored
+        XCTAssertNil(resolver.ingestCompassHeading(
+            headingDegrees: 210.0,
+            headingAccuracy: 45.0,
+            speedKmh: 0.0,
+            isNavigating: false,
+            isSimulating: false,
+            at: t0.addingTimeInterval(300.0)
+        ))
+
+        // At t+10s stopped at a red light: compass blocked within retention window
+        XCTAssertNil(resolver.ingestCompassHeading(
+            headingDegrees: 210.0,
+            headingAccuracy: 10.0,
+            speedKmh: 0.0,
+            isNavigating: false,
+            isSimulating: false,
+            at: t0.addingTimeInterval(10.0)
+        ))
+        XCTAssertEqual(resolver.resolvedHeadingDegrees, 90.0, accuracy: 0.01)
+        XCTAssertTrue(resolver.hasTravelHeading)
+
+        // At t+240s (>180s) while navigating: compass still blocked
+        XCTAssertNil(resolver.ingestCompassHeading(
+            headingDegrees: 210.0,
+            headingAccuracy: 10.0,
+            speedKmh: 0.0,
+            isNavigating: true,
+            isSimulating: false,
+            at: t0.addingTimeInterval(240.0)
+        ))
+        XCTAssertEqual(resolver.resolvedHeadingDegrees, 90.0, accuracy: 0.01)
+
+        // At t+240s when NOT navigating: retention expires and compass is accepted
+        let compassUpdated = resolver.ingestCompassHeading(
+            headingDegrees: 210.0,
+            headingAccuracy: 10.0,
+            speedKmh: 0.0,
+            isNavigating: false,
+            isSimulating: false,
+            at: t0.addingTimeInterval(240.0)
+        )
+        XCTAssertNotNil(compassUpdated)
+        XCTAssertFalse(resolver.hasTravelHeading)
+    }
+
+    func testCourseHeadingResolverWrapsCleanlyAcrossNorthAndAlignsToRoute() {
+        XCTAssertEqual(CourseHeadingResolver.shortestSignedDelta(from: 350.0, to: 10.0), 20.0, accuracy: 0.001)
+        XCTAssertEqual(CourseHeadingResolver.shortestSignedDelta(from: 10.0, to: 350.0), -20.0, accuracy: 0.001)
+
+        var resolver = CourseHeadingResolver()
+        let t0 = Date(timeIntervalSince1970: 1_700_000_000)
+        let p0 = CLLocationCoordinate2D(latitude: -34.9011, longitude: -56.1645)
+
+        _ = resolver.ingestLocation(
+            coordinate: p0,
+            horizontalAccuracy: 5.0,
+            speedKmh: 50.0,
+            course: 355.0,
+            courseAccuracy: 6.0,
+            isSimulating: false,
+            at: t0
+        )
+        let wrapped = resolver.ingestLocation(
+            coordinate: GeoMath.offsetCoordinate(from: p0, distanceMeters: 25.0, bearingDegrees: 5.0),
+            horizontalAccuracy: 5.0,
+            speedKmh: 50.0,
+            course: 5.0,
+            courseAccuracy: 6.0,
+            isSimulating: false,
+            at: t0.addingTimeInterval(2.0)
+        )
+        XCTAssertLessThan(GeoMath.angularDifference(wrapped, 0.0), 10.0)
+
+        var routeResolver = CourseHeadingResolver()
+        let eastPoint = GeoMath.offsetCoordinate(from: p0, distanceMeters: 30.0, bearingDegrees: 90.0)
+        XCTAssertNil(routeResolver.alignToRouteIfStationary(coordinates: [p0, eastPoint], speedKmh: 20.0, at: t0))
+        let aligned = routeResolver.alignToRouteIfStationary(coordinates: [p0, eastPoint], speedKmh: 0.0, at: t0)
+        XCTAssertNotNil(aligned)
+        XCTAssertLessThan(GeoMath.angularDifference(aligned ?? -999, 90.0), 2.0)
+        XCTAssertTrue(routeResolver.hasTravelHeading)
+    }
 }

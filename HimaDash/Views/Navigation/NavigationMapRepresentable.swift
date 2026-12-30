@@ -56,7 +56,8 @@ private final class RiderArrowAnnotationView: MKAnnotationView {
     override init(annotation: MKAnnotation?, reuseIdentifier: String?) {
         super.init(annotation: annotation, reuseIdentifier: reuseIdentifier)
         frame = CGRect(x: 0, y: 0, width: 38, height: 38)
-        arrowImageView.frame = bounds
+        arrowImageView.bounds = CGRect(x: 0, y: 0, width: 38, height: 38)
+        arrowImageView.center = CGPoint(x: bounds.midX, y: bounds.midY)
         arrowImageView.contentMode = .scaleAspectFit
         addSubview(arrowImageView)
         canShowCallout = false
@@ -65,11 +66,23 @@ private final class RiderArrowAnnotationView: MKAnnotationView {
         backgroundColor = .clear
     }
 
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        arrowImageView.bounds = CGRect(x: 0, y: 0, width: 38, height: 38)
+        arrowImageView.center = CGPoint(x: bounds.midX, y: bounds.midY)
+    }
+
+    override func prepareForReuse() {
+        super.prepareForReuse()
+        arrowImageView.transform = .identity
+    }
+
     required init?(coder aDecoder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
     }
 
     func updateHeading(radians: CGFloat) {
+        guard radians.isFinite else { return }
         arrowImageView.transform = CGAffineTransform(rotationAngle: radians)
     }
 }
@@ -86,6 +99,7 @@ final class NavPolyline: MKPolyline {
 struct NavigationMapRepresentable: UIViewRepresentable {
     let userLocation: CLLocation?
     let courseDegrees: Double
+    let hasTravelHeading: Bool
     let speedKmh: Double
     let isSimulating: Bool
     let isNavigating: Bool
@@ -153,10 +167,6 @@ struct NavigationMapRepresentable: UIViewRepresentable {
                 let pin = RiderAnnotation(coordinate: loc.coordinate, headingDegrees: courseDegrees)
                 context.coordinator.riderPin = pin
                 map.addAnnotation(pin)
-            }
-            if let pin = context.coordinator.riderPin, let view = map.view(for: pin) as? RiderArrowAnnotationView {
-                let angleDeg = courseDegrees - map.camera.heading
-                view.updateHeading(radians: CGFloat(GeoMath.degreesToRadians(angleDeg)))
             }
         } else if let existing = context.coordinator.riderPin {
             map.removeAnnotation(existing)
@@ -235,7 +245,7 @@ struct NavigationMapRepresentable: UIViewRepresentable {
         // Start/pause/retune snapshot loop cleanly based on projection or simulator visibility
         context.coordinator.ensureSnapshotState(enabled: shouldCaptureSnapshots, fps: captureFPS, for: map)
 
-        let useHeadingUp = isNavigating || isSimulating || speedKmh >= 8.0
+        let useHeadingUp = isNavigating || isSimulating || hasTravelHeading || speedKmh >= 4.0
         let coord = context.coordinator
         if alternateOptions.isEmpty {
             coord.lastFittedOptionID = nil
@@ -280,13 +290,16 @@ struct NavigationMapRepresentable: UIViewRepresentable {
             applyFollowCamera(on: map, center: loc.coordinate, heading: courseDegrees, pitched: isNavigating, useHeadingUp: useHeadingUp, coordinator: coord)
         } else if coord.isFollowingUser && !coord.isUserInteracting, let loc = userLocation {
             let movedMeters = coord.lastCameraCenter.map { GeoMath.haversineDistance($0, loc.coordinate) } ?? .infinity
-            let headingDiff = coord.lastCameraHeading.map { GeoMath.angularDifference(courseDegrees, $0) } ?? .infinity
+            let desiredCamHeading = useHeadingUp ? courseDegrees : 0
+            let headingDiff = coord.lastCameraHeading.map { GeoMath.angularDifference(desiredCamHeading, $0) } ?? .infinity
             let navChanged = (coord.lastIsNavigating != isNavigating)
-            if movedMeters >= 2.0 || headingDiff >= 3.0 || navChanged {
+            let headingUpChanged = (coord.lastUseHeadingUp != useHeadingUp)
+            if movedMeters >= 2.0 || headingDiff >= 1.5 || navChanged || headingUpChanged {
                 applyFollowCamera(on: map, center: loc.coordinate, heading: courseDegrees, pitched: isNavigating, useHeadingUp: useHeadingUp, coordinator: coord)
             }
         }
         coord.lastIsNavigating = isNavigating
+        coord.syncRiderArrowHeading(on: map)
     }
 
     private func setFollowMode(_ following: Bool, coordinator: Coordinator) {
@@ -330,7 +343,8 @@ struct NavigationMapRepresentable: UIViewRepresentable {
         }
 
         coordinator.lastCameraCenter = center
-        coordinator.lastCameraHeading = heading
+        coordinator.lastCameraHeading = camHeading
+        coordinator.lastUseHeadingUp = useHeadingUp
 
         let camera = MKMapCamera(
             lookingAtCenter: target,
@@ -359,6 +373,7 @@ struct NavigationMapRepresentable: UIViewRepresentable {
         var lastIsNavigating = false
         var lastCameraCenter: CLLocationCoordinate2D?
         var lastCameraHeading: Double? = nil
+        var lastUseHeadingUp: Bool? = nil
         private var snapshotTimer: Timer?
         private var currentCaptureFPS: Int = 0
 
@@ -393,11 +408,22 @@ struct NavigationMapRepresentable: UIViewRepresentable {
             }
         }
 
+        func syncRiderArrowHeading(on mapView: MKMapView) {
+            guard let pin = riderPin,
+                  let view = mapView.view(for: pin) as? RiderArrowAnnotationView else { return }
+            let angleDeg = CourseHeadingResolver.shortestSignedDelta(
+                from: mapView.camera.heading,
+                to: pin.headingDegrees
+            )
+            view.updateHeading(radians: CGFloat(GeoMath.degreesToRadians(angleDeg)))
+        }
+
         func mapViewDidChangeVisibleRegion(_ mapView: MKMapView) {
-            if let pin = riderPin, let view = mapView.view(for: pin) as? RiderArrowAnnotationView {
-                let angleDeg = pin.headingDegrees - mapView.camera.heading
-                view.updateHeading(radians: CGFloat(GeoMath.degreesToRadians(angleDeg)))
-            }
+            syncRiderArrowHeading(on: mapView)
+        }
+
+        func mapView(_ mapView: MKMapView, regionDidChangeAnimated animated: Bool) {
+            syncRiderArrowHeading(on: mapView)
         }
 
         func ensureSnapshotState(enabled: Bool, fps: Int, for map: MKMapView) {
@@ -510,7 +536,10 @@ struct NavigationMapRepresentable: UIViewRepresentable {
                 let id = "RiderArrow"
                 let view = (mapView.dequeueReusableAnnotationView(withIdentifier: id) as? RiderArrowAnnotationView) ?? RiderArrowAnnotationView(annotation: annotation, reuseIdentifier: id)
                 view.annotation = rider
-                let angleDeg = rider.headingDegrees - mapView.camera.heading
+                let angleDeg = CourseHeadingResolver.shortestSignedDelta(
+                    from: mapView.camera.heading,
+                    to: rider.headingDegrees
+                )
                 view.updateHeading(radians: CGFloat(GeoMath.degreesToRadians(angleDeg)))
                 return view
             }

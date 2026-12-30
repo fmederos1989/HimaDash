@@ -23,6 +23,7 @@ struct NavigationTabView: View {
             NavigationMapRepresentable(
                 userLocation: appState.locationEngine.currentLocation,
                 courseDegrees: appState.locationEngine.courseDegrees,
+                hasTravelHeading: appState.locationEngine.hasReliableTravelHeading,
                 speedKmh: appState.locationEngine.speedKmh,
                 isSimulating: appState.locationEngine.isSimulating,
                 isNavigating: appState.navigationEngine.isNavigating,

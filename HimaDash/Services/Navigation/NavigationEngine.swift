@@ -232,9 +232,9 @@ final class NavigationEngine: NSObject, ObservableObject, MKLocalSearchCompleter
         isFollowingGPXTrack = false
         gpxTotalDistanceMeters = 0
         gpxMaxProgressFraction = 0
+        loadRouteGeometry(chosen.route)
         isNavigating = true
         hasArrived = false
-        loadRouteGeometry(chosen.route)
         routeGeneration += 1
         offRouteCount = 0
         announcedStepThresholds.removeAll()
