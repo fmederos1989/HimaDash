@@ -30,6 +30,7 @@ struct WeatherSnapshot: Sendable, Equatable {
         case 3: return "Nublado"
         case 45, 48: return "Niebla"
         case 51...67: return "Lluvia"
+        case 71...77: return "Nieve"
         case 80...82: return "Chaparrón"
         case 95...99: return "Tormenta"
         default: return "Variable"
@@ -43,6 +44,8 @@ final class WeatherService: ObservableObject {
     @Published var destinationWeather: WeatherSnapshot?
 
     private var lastCurrentFetchAt: Date = .distantPast
+    private var lastCurrentAttemptAt: Date = .distantPast
+    private var isFetchingCurrent: Bool = false
 
     private struct OpenMeteoResponse: Decodable {
         struct Current: Decodable {
@@ -59,12 +62,23 @@ final class WeatherService: ObservableObject {
     }
 
     func refreshCurrent(at coord: CLLocationCoordinate2D, force: Bool = false) async {
-        if !force && Date().timeIntervalSince(lastCurrentFetchAt) < 15 * 60 && currentWeather != nil {
-            return
+        guard !isFetchingCurrent else { return }
+        let now = Date()
+        if !force {
+            if currentWeather != nil && now.timeIntervalSince(lastCurrentFetchAt) < 15 * 60 {
+                return
+            }
+            if currentWeather == nil && now.timeIntervalSince(lastCurrentAttemptAt) < 60 {
+                return
+            }
         }
-        lastCurrentFetchAt = Date()
+        isFetchingCurrent = true
+        lastCurrentAttemptAt = now
+        defer { isFetchingCurrent = false }
+
         if let snap = await fetch(at: coord) {
             currentWeather = snap
+            lastCurrentFetchAt = Date()
         }
     }
 

@@ -271,6 +271,7 @@ struct SearchDestinationSheet: View {
                     return
                 }
                 appState.navigationEngine.startFollowingGPXTrack(track)
+                appState.locationEngine.setBackgroundTrackingEnabled(true)
                 appState.prepareRouteOffline(coords: track.coordinates)
                 dismiss()
             }
@@ -363,6 +364,7 @@ struct AddFavoritePlaceSheet: View {
                     HStack(spacing: 8) {
                         TextField("Buscar dirección en Uruguay…", text: $addressQuery)
                             .autocorrectionDisabled()
+                            .onSubmit { searchAddress() }
                         Button {
                             searchAddress()
                         } label: {

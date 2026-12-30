@@ -61,7 +61,7 @@ final class TripperDashManager: ObservableObject {
     @Published var isAppInBackground: Bool = false
     @Published var isBackgroundKeepAliveActive: Bool = false
     @Published var displayMode: DashDisplayMode = .map3D
-    @Published var mapZoomSpanLevel: Int = 1 // 0 close, 1 medium, 2 wide
+    @Published var mapZoomSpanLevel: Int = 1 // 0 close, 1 medium, 2 wide, 3 extra-wide
     @Published var latestPreviewFrame: UIImage?
 
     // Diagnostics & dash state
@@ -76,7 +76,9 @@ final class TripperDashManager: ObservableObject {
     @Published var eventLog: [DashLogEntry] = []
 
     var onQuickReportRequested: (() -> Void)?
+    var onCancelNavigationRequested: (() -> Void)?
     var onZoomChanged: ((Int) -> Void)?
+    var onConfigUpdated: (() -> Void)?
     var stateProvider: (() -> NavigationDisplayState)?
     var mapSnapshotProvider: (() -> UIImage?)?
     var temperatureProvider: (() -> Int?)?
@@ -96,6 +98,7 @@ final class TripperDashManager: ObservableObject {
 
     private var sessionTask: Task<Void, Never>?
     private var activeSessionID: UUID?
+    private var activeSessionConfig: TripperDashConfig?
     private var projectionStarted: Bool = false
 
     private var frameTimer: DispatchSourceTimer?
@@ -214,13 +217,41 @@ final class TripperDashManager: ObservableObject {
         frameTimer = timer
     }
 
+    private func requiresReconnect(from old: TripperDashConfig?, to new: TripperDashConfig) -> Bool {
+        guard let old else { return true }
+        return old.dashSSID != new.dashSSID ||
+            old.deviceHostname != new.deviceHostname ||
+            old.dashIP != new.dashIP ||
+            old.broadcastIP != new.broadcastIP ||
+            old.controlTxPort != new.controlTxPort ||
+            old.controlRxPort != new.controlRxPort ||
+            old.videoPort != new.videoPort ||
+            old.transportMode != new.transportMode ||
+            old.targetFPS != new.targetFPS ||
+            old.bitrateKbps != new.bitrateKbps ||
+            old.resolutionPreset != new.resolutionPreset ||
+            old.skipRSAHandshake != new.skipRSAHandshake ||
+            old.hideNativeManeuverBubble != new.hideNativeManeuverBubble
+    }
+
     func applyUpdatedConfig() {
         config.save()
+        onConfigUpdated?()
         refreshWiFiStatus()
         startPreviewLoop()
         if connectionState == .projecting {
-            disconnect(keepPreviewRunning: true)
-            connectAndProject()
+            if requiresReconnect(from: activeSessionConfig, to: config) {
+                disconnect(keepPreviewRunning: true)
+                connectAndProject()
+            } else {
+                if config.keepAliveWhenLocked {
+                    keepAliveAudio.start()
+                } else {
+                    keepAliveAudio.stop()
+                }
+                isBackgroundKeepAliveActive = keepAliveAudio.isRunning
+                activeSessionConfig = config
+            }
         }
     }
 
@@ -249,6 +280,7 @@ final class TripperDashManager: ObservableObject {
     }
 
     private func runConnectionSession(sessionID: UUID) async {
+        activeSessionConfig = config
         // 1) Try automatic SSID lookup; require SSID when RSA handshake is enabled.
         _ = await detectCurrentWiFiSSID()
         guard !Task.isCancelled, activeSessionID == sessionID else { return }
@@ -337,6 +369,8 @@ final class TripperDashManager: ObservableObject {
                                 }
                                 if let event = K1GProtocolCodec.mapDashButtonByte(code) {
                                     buttonEventsToDispatch.append(event)
+                                } else {
+                                    logsToEmit.append(("JOY-RAW", String(format: "Botón 0x%02X", code), false))
                                 }
                             }
 
@@ -405,10 +439,6 @@ final class TripperDashManager: ObservableObject {
             appendLog("NET", "Wi-Fi \(info.name) IP \(info.localIP) • RX :\(config.controlRxPort) → TX \(socket.currentControlTargetIP()):\(config.controlTxPort) • RTP \(config.dashIP):\(config.videoPort)")
         } else {
             appendLog("NET", "Aviso: interfaz Wi-Fi no identificada; intentando RX :\(config.controlRxPort) / TX \(socket.currentControlTargetIP()):\(config.controlTxPort)")
-        }
-
-        if config.keepScreenAwake {
-            UIApplication.shared.isIdleTimerDisabled = true
         }
 
         // 3) Send 9-packet initial burst (20 ms spacing).
@@ -650,7 +680,6 @@ final class TripperDashManager: ObservableObject {
         isBackgroundKeepAliveActive = false
         actualFPS = 0
         bytesPerSecond = 0
-        UIApplication.shared.isIdleTimerDisabled = false
 
         if let preserveError {
             connectionState = .error(preserveError)
@@ -680,9 +709,16 @@ final class TripperDashManager: ObservableObject {
         state.suppressLocalTurnCard = !config.hideNativeManeuverBubble
 
         let mapSnap: UIImage?
+        let usingLiveSnapshot: Bool
         if displayMode == .map3D {
             if isAppInBackground || UIApplication.shared.applicationState != .active {
-                let zoom = mapZoomSpanLevel == 0 ? 16 : (mapZoomSpanLevel == 2 ? 13 : 15)
+                let zoom: Int
+                switch mapZoomSpanLevel {
+                case 0: zoom = 16
+                case 2: zoom = 14
+                case 3: zoom = 13
+                default: zoom = 15
+                }
                 let coord = CLLocationCoordinate2D(latitude: state.latitude, longitude: state.longitude)
                 mapSnap = tileMapRenderer.renderMapFrame(
                     size: config.resolutionPreset.pixelSize,
@@ -690,12 +726,16 @@ final class TripperDashManager: ObservableObject {
                     courseDegrees: state.courseDegrees,
                     zoom: zoom
                 )
+                usingLiveSnapshot = false
             } else {
                 mapSnap = mapSnapshotProvider?()
+                usingLiveSnapshot = (mapSnap != nil)
             }
         } else {
             mapSnap = nil
+            usingLiveSnapshot = false
         }
+        state.mapSnapshotIncludesRider = usingLiveSnapshot
 
         let (img, pixelBuffer) = renderer.renderFrame(
             size: config.resolutionPreset.pixelSize,
@@ -810,19 +850,19 @@ final class TripperDashManager: ObservableObject {
         let origin = fromHardware ? "JOY-MOTO" : "JOY-SIM"
         switch event {
         case .left:
-            displayMode = displayMode.previous
-            appendLog(origin, "Izquierda → Modo \(displayMode.displayName)")
+            mapZoomSpanLevel = min(3, mapZoomSpanLevel + 1)
+            onZoomChanged?(mapZoomSpanLevel)
+            appendLog(origin, "Izquierda → Zoom alejar (nivel \(mapZoomSpanLevel))")
         case .right:
-            displayMode = displayMode.next
-            appendLog(origin, "Derecha → Modo \(displayMode.displayName)")
-        case .up:
             mapZoomSpanLevel = max(0, mapZoomSpanLevel - 1)
             onZoomChanged?(mapZoomSpanLevel)
-            appendLog(origin, "Arriba → Zoom acercar (nivel \(mapZoomSpanLevel))")
+            appendLog(origin, "Derecha → Zoom acercar (nivel \(mapZoomSpanLevel))")
         case .down:
-            mapZoomSpanLevel = min(2, mapZoomSpanLevel + 1)
-            onZoomChanged?(mapZoomSpanLevel)
-            appendLog(origin, "Abajo → Zoom alejar (nivel \(mapZoomSpanLevel))")
+            displayMode = displayMode.next
+            appendLog(origin, "Abajo → Modo \(displayMode.displayName)")
+        case .up:
+            appendLog(origin, "Arriba → Cancelar recorrido")
+            onCancelNavigationRequested?()
         case .click:
             appendLog(origin, "Click → Reportar radar / marcador")
             onQuickReportRequested?()

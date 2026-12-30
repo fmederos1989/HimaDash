@@ -54,30 +54,23 @@ final class TripperDashRenderer {
                 drawTelemetryRadarMode(ctx: ctx, rect: rect, center: center, radius: radius, state: state, pulse: pulsePhase)
             }
 
-            // Continuous Upper-Semicircle Speed Rim Arc (Green = OK, Pulsing Red = Overspeed from street OR radar!)
-            if w > h {
-                let isOver = state.isOverspeeding || state.activeRadarAlert?.isOverspeeding == true
-                let rimColor: UIColor = isOver ? (pulsePhase ? HimaTheme.uiAlertRed : UIColor(hex: "#FF6B6B")) : HimaTheme.uiSafeGreen
-                let rimWidth: CGFloat = isOver ? 13 : 8
-                ctx.setStrokeColor(rimColor.cgColor)
-                ctx.setLineWidth(rimWidth)
-                ctx.setLineCap(.round)
-                // Upper dome arc centered on the real 526px circular glass (center = (263, 263), R = 263)
-                let arcCenter = CGPoint(x: rect.width * 0.5, y: rect.width * 0.5)
-                let arcRadius = rect.width * 0.5 - rimWidth * 0.5 - 3
-                let belowHorizon = asin(min(0.95, max(0, (rect.height - arcCenter.y) / arcRadius)))
-                ctx.addArc(center: arcCenter, radius: arcRadius, startAngle: .pi - belowHorizon, endAngle: belowHorizon, clockwise: false)
-                ctx.strokePath()
-            }
-
-            // Active Radar Alert Ring & Pill overlay (Waze-style high visibility!)
+            // Upper-semicircle green/red speed rim arc ONLY when a radar alert is active nearby
             if let alert = state.activeRadarAlert {
+                if w > h {
+                    let isOver = alert.isOverspeeding
+                    let rimColor: UIColor = isOver ? (pulsePhase ? HimaTheme.uiAlertRed : UIColor(hex: "#FF6B6B")) : HimaTheme.uiSafeGreen
+                    let rimWidth: CGFloat = isOver ? 13 : 8
+                    ctx.setStrokeColor(rimColor.cgColor)
+                    ctx.setLineWidth(rimWidth)
+                    ctx.setLineCap(.round)
+                    // Upper dome arc centered on the real 526px circular glass (center = (263, 263), R = 263)
+                    let arcCenter = CGPoint(x: rect.width * 0.5, y: rect.width * 0.5)
+                    let arcRadius = rect.width * 0.5 - rimWidth * 0.5 - 3
+                    let belowHorizon = asin(min(0.95, max(0, (rect.height - arcCenter.y) / arcRadius)))
+                    ctx.addArc(center: arcCenter, radius: arcRadius, startAngle: .pi - belowHorizon, endAngle: belowHorizon, clockwise: false)
+                    ctx.strokePath()
+                }
                 drawRadarOverride(ctx: ctx, rect: rect, center: center, radius: radius, displayMode: state.displayMode, alert: alert, pulse: pulsePhase)
-            } else if w == h {
-                // Subtle outer green speed-OK rim on round mode
-                ctx.setStrokeColor(HimaTheme.uiSafeGreen.withAlphaComponent(0.75).cgColor)
-                ctx.setLineWidth(5)
-                ctx.strokeEllipse(in: CGRect(x: center.x - radius + 3, y: center.y - radius + 3, width: radius * 2 - 6, height: radius * 2 - 6))
             }
 
             // Tiny REC dot in top-right safe area
@@ -129,9 +122,11 @@ final class TripperDashRenderer {
             ctx.strokePath()
         }
 
-        // Rider navigation chevron at lower center
-        let riderY = center.y + radius * 0.16
-        drawRiderChevron(ctx: ctx, at: CGPoint(x: center.x, y: riderY), size: 22)
+        // Rider navigation chevron (skip when live foreground MapKit snapshot already renders RiderAnnotation)
+        if !state.mapSnapshotIncludesRider {
+            let riderY = rect.height * 0.58
+            drawRiderChevron(ctx: ctx, at: CGPoint(x: center.x, y: riderY), size: 22)
+        }
 
         let isSplitViewport = rect.width > rect.height
 
@@ -547,7 +542,10 @@ final class TripperDashRenderer {
 
         // High-contrast outer alert ring (round mode only; 526x300 uses the upper-semicircle green/red speed rim)
         if rect.width == rect.height {
-            ctx.setStrokeColor(ringColor.cgColor)
+            let roundRimColor: UIColor = alert.isOverspeeding
+                ? (pulse ? HimaTheme.uiAlertRed : UIColor(hex: "#FF6B6B"))
+                : HimaTheme.uiSafeGreen
+            ctx.setStrokeColor(roundRimColor.cgColor)
             ctx.setLineWidth(alert.isOverspeeding ? 14 : 9)
             ctx.strokeEllipse(in: CGRect(x: center.x - radius + 7, y: center.y - radius + 7, width: radius * 2 - 14, height: radius * 2 - 14))
         }

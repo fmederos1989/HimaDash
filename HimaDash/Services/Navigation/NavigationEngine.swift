@@ -19,6 +19,8 @@ final class NavigationEngine: NSObject, ObservableObject, MKLocalSearchCompleter
     @Published var searchErrorMessage: String?
 
     @Published var activeRoute: MKRoute?
+    @Published private(set) var activeRouteCoordinates: [CLLocationCoordinate2D] = []
+    @Published private(set) var routeGeneration: Int = 0
     @Published var activeGPXCoordinates: [CLLocationCoordinate2D] = []
     @Published var activeStepIndex: Int = 0
     @Published var currentInstruction: String = ""
@@ -29,6 +31,8 @@ final class NavigationEngine: NSObject, ObservableObject, MKLocalSearchCompleter
 
     private let completer = MKLocalSearchCompleter()
     private var voiceService: VoiceAlertService?
+    private var currentSegmentIndex: Int = 0
+    private var stepCoordinates: [[CLLocationCoordinate2D]] = []
     private var offRouteCount: Int = 0
     private var isRecalculating: Bool = false
     private var announcedStepThresholds: [Int: Set<Int>] = [:]
@@ -167,8 +171,8 @@ final class NavigationEngine: NSObject, ObservableObject, MKLocalSearchCompleter
                     subtitle: subtitle,
                     route: route,
                     radarsOnRouteCount: count,
-                    avoidsTolls: false,
-                    avoidsHighways: false
+                    avoidsTolls: avoidTolls,
+                    avoidsHighways: avoidHighways
                 ))
             }
 
@@ -192,9 +196,12 @@ final class NavigationEngine: NSObject, ObservableObject, MKLocalSearchCompleter
         guard let chosen = option ?? selectedOption else { return }
         selectedOptionID = chosen.id
         activeRoute = chosen.route
+        activeGPXCoordinates = []
+        isFollowingGPXTrack = false
         isNavigating = true
         hasArrived = false
-        activeStepIndex = min(1, max(0, chosen.route.steps.count - 1))
+        loadRouteGeometry(chosen.route)
+        routeGeneration += 1
         offRouteCount = 0
         announcedStepThresholds.removeAll()
 
@@ -209,12 +216,19 @@ final class NavigationEngine: NSObject, ObservableObject, MKLocalSearchCompleter
     func startFollowingGPXTrack(_ track: ImportedTrackDTO) {
         guard track.coordinates.count >= 2 else { return }
         activeRoute = nil
+        routeOptions = []
+        selectedOptionID = nil
         activeGPXCoordinates = track.coordinates
+        activeRouteCoordinates = track.coordinates
+        stepCoordinates = []
+        currentSegmentIndex = 0
+        activeStepIndex = 0
         destinationName = track.name
         destinationCoordinate = track.coordinates.last
         isFollowingGPXTrack = true
         isNavigating = true
         hasArrived = false
+        routeGeneration += 1
         currentManeuver = .straight
         currentInstruction = "Siguiendo GPX: \(track.name)"
         var totalDist = 0.0
@@ -231,7 +245,11 @@ final class NavigationEngine: NSObject, ObservableObject, MKLocalSearchCompleter
         isFollowingGPXTrack = false
         hasArrived = false
         activeRoute = nil
+        activeRouteCoordinates = []
         activeGPXCoordinates = []
+        stepCoordinates = []
+        currentSegmentIndex = 0
+        activeStepIndex = 0
         routeOptions = []
         selectedOptionID = nil
         destinationCoordinate = nil
@@ -241,6 +259,7 @@ final class NavigationEngine: NSObject, ObservableObject, MKLocalSearchCompleter
         remainingTimeSeconds = 0
         offRouteCount = 0
         announcedStepThresholds.removeAll()
+        routeGeneration += 1
     }
 
     func updateProgress(location: CLLocation, cameras: [SpeedCamera], radarEngine: RadarAlertEngine) {
@@ -274,6 +293,10 @@ final class NavigationEngine: NSObject, ObservableObject, MKLocalSearchCompleter
         let allSteps = route.steps
         guard !allSteps.isEmpty else { return }
 
+        if stepCoordinates.count != allSteps.count {
+            loadRouteGeometry(route)
+        }
+
         // Check arrival
         if let dest = destinationCoordinate, GeoMath.haversineDistance(coord, dest) < 40.0 {
             hasArrived = true
@@ -287,46 +310,71 @@ final class NavigationEngine: NSObject, ObservableObject, MKLocalSearchCompleter
             return
         }
 
-        // Advance step when close to current step's end point
-        let currentStep = allSteps[min(activeStepIndex, allSteps.count - 1)]
-        let stepEnd = endCoordinate(of: currentStep.polyline)
-        let distToStepEnd = stepEnd.map { GeoMath.haversineDistance(coord, $0) } ?? currentStep.distance
+        // Track rider along current step segment (maneuver of activeStepIndex occurs at END of currentSegmentIndex)
+        let clampedSeg = min(currentSegmentIndex, allSteps.count - 1)
+        var currentSegInfo = GeoMath.remainingDistanceAlongPolyline(from: coord, polyline: stepCoordinates[clampedSeg])
 
-        if distToStepEnd < 32.0 && activeStepIndex < allSteps.count - 1 {
-            activeStepIndex += 1
-        }
-
-        refreshCurrentStepUI()
-        let updatedStep = allSteps[min(activeStepIndex, allSteps.count - 1)]
-        let updatedEnd = endCoordinate(of: updatedStep.polyline)
-        distanceToNextTurnMeters = updatedEnd.map { GeoMath.haversineDistance(coord, $0) } ?? updatedStep.distance
-
-        // Remaining distance & ETA estimation
-        var remDist = distanceToNextTurnMeters
-        if activeStepIndex + 1 < allSteps.count {
-            for i in (activeStepIndex + 1)..<allSteps.count {
-                remDist += allSteps[i].distance
+        if currentSegInfo.remainingMeters < 25.0 && currentSegmentIndex < allSteps.count - 1 {
+            currentSegmentIndex += 1
+            let nextSeg = min(currentSegmentIndex, allSteps.count - 1)
+            currentSegInfo = GeoMath.remainingDistanceAlongPolyline(from: coord, polyline: stepCoordinates[nextSeg])
+        } else if currentSegmentIndex < allSteps.count - 1 {
+            let maxLookahead = min(allSteps.count - 1, currentSegmentIndex + 3)
+            var bestIdx: Int?
+            var bestInfo = currentSegInfo
+            for j in (currentSegmentIndex + 1)...maxLookahead {
+                let jInfo = GeoMath.remainingDistanceAlongPolyline(from: coord, polyline: stepCoordinates[j])
+                if jInfo.closestDistanceMeters < 35.0 &&
+                    jInfo.closestDistanceMeters + 8.0 < currentSegInfo.closestDistanceMeters &&
+                    jInfo.closestDistanceMeters < bestInfo.closestDistanceMeters {
+                    bestIdx = j
+                    bestInfo = jInfo
+                }
+            }
+            if let bestIdx {
+                currentSegmentIndex = bestIdx
+                currentSegInfo = bestInfo
             }
         }
-        remainingDistanceMeters = remDist
-        let avgSpeedMps = max(8.0, route.distance / max(1.0, route.expectedTravelTime))
-        remainingTimeSeconds = remDist / avgSpeedMps
 
-        // Voice turn prompts at 500m and 150m
+        activeStepIndex = allSteps.count > 1 ? min(currentSegmentIndex + 1, allSteps.count - 1) : 0
+        refreshCurrentStepUI()
+
+        if currentSegmentIndex < allSteps.count - 1 {
+            distanceToNextTurnMeters = currentSegInfo.remainingMeters
+            var remDist = distanceToNextTurnMeters
+            for i in activeStepIndex..<allSteps.count {
+                remDist += allSteps[i].distance
+            }
+            remainingDistanceMeters = remDist
+        } else {
+            let lastEnd = destinationCoordinate ?? endCoordinate(of: allSteps[allSteps.count - 1].polyline)
+            let distToDest = lastEnd.map { GeoMath.haversineDistance(coord, $0) } ?? currentSegInfo.remainingMeters
+            distanceToNextTurnMeters = distToDest
+            remainingDistanceMeters = distToDest
+        }
+
+        let avgSpeedMps = max(8.0, route.distance / max(1.0, route.expectedTravelTime))
+        remainingTimeSeconds = remainingDistanceMeters / avgSpeedMps
+
+        // Voice turn prompts at 500m, 150m, and 50m ("Ahora")
         var spoken = announcedStepThresholds[activeStepIndex] ?? []
-        if distanceToNextTurnMeters <= 520 && distanceToNextTurnMeters > 200 && !spoken.contains(500) {
+        if distanceToNextTurnMeters <= 520 && distanceToNextTurnMeters > 220 && !spoken.contains(500) {
             spoken.insert(500)
             announcedStepThresholds[activeStepIndex] = spoken
             voiceService?.speak("En 500 metros, \(currentInstruction)")
-        } else if distanceToNextTurnMeters <= 160 && !spoken.contains(150) {
+        } else if distanceToNextTurnMeters <= 160 && distanceToNextTurnMeters > 55 && !spoken.contains(150) {
             spoken.insert(150)
             announcedStepThresholds[activeStepIndex] = spoken
             voiceService?.speak("En 150 metros, \(currentInstruction)")
+        } else if distanceToNextTurnMeters <= 55 && currentManeuver != .straight && !spoken.contains(50) {
+            spoken.insert(50)
+            announcedStepThresholds[activeStepIndex] = spoken
+            voiceService?.speak("Ahora, \(currentInstruction)")
         }
 
-        // Off-route detection
-        let routeCoords = extractCoords(from: route.polyline)
-        let offDist = GeoMath.distanceToPolylineMeters(point: coord, polyline: routeCoords)
+        // Off-route detection using cached polyline
+        let offDist = GeoMath.distanceToPolylineMeters(point: coord, polyline: activeRouteCoordinates)
         if offDist > 65.0 {
             offRouteCount += 1
             if offRouteCount >= 4 && !isRecalculating, let dest = destinationCoordinate {
@@ -338,7 +386,7 @@ final class NavigationEngine: NSObject, ObservableObject, MKLocalSearchCompleter
                     if let first = routeOptions.first {
                         activeRoute = first.route
                         selectedOptionID = first.id
-                        activeStepIndex = min(1, max(0, first.route.steps.count - 1))
+                        loadRouteGeometry(first.route)
                         announcedStepThresholds.removeAll()
                         refreshCurrentStepUI()
                     }
@@ -348,6 +396,13 @@ final class NavigationEngine: NSObject, ObservableObject, MKLocalSearchCompleter
         } else {
             offRouteCount = 0
         }
+    }
+
+    private func loadRouteGeometry(_ route: MKRoute) {
+        activeRouteCoordinates = extractCoords(from: route.polyline)
+        stepCoordinates = route.steps.map { extractCoords(from: $0.polyline) }
+        currentSegmentIndex = 0
+        activeStepIndex = route.steps.count > 1 ? 1 : 0
     }
 
     private func refreshCurrentStepUI() {

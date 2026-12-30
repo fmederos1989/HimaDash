@@ -89,6 +89,7 @@ struct GarageView: View {
                                 Button("Ir") {
                                     let origin = appState.locationEngine.currentLocation?.coordinate
                                     let cams = appState.allCamerasSnapshot()
+                                    appState.selectedTab = 0
                                     appState.showToast("Trazando ruta a \(fav.name)…")
                                     Task {
                                         await appState.navigationEngine.calculateRoutes(
@@ -303,10 +304,10 @@ struct GarageView: View {
             }
             .alert("Actualizar Odómetro", isPresented: $showOdoSheet) {
                 TextField("Kilómetros totales", text: $odoDraft)
-                    .keyboardType(.numberPad)
+                    .keyboardType(.decimalPad)
                 Button("Cancelar", role: .cancel) {}
                 Button("Guardar") {
-                    if let val = Double(odoDraft), val >= 0 {
+                    if let val = Double(odoDraft.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")), val >= 0 {
                         appState.motorcycleOdometerKm = val
                     }
                 }
@@ -330,6 +331,9 @@ struct GarageView: View {
                 Button("Hecho") {
                     item.lastDoneKm = appState.motorcycleOdometerKm
                     item.lastDoneDate = Date()
+                    if item.intervalKm == 0, let due = item.dueDate {
+                        item.dueDate = Calendar.current.date(byAdding: .year, value: 1, to: max(Date(), due))
+                    }
                     try? modelContext.save()
                     appState.showToast("\(item.title) marcado al día")
                 }
@@ -376,6 +380,10 @@ struct GarageView: View {
 }
 
 private struct AddFuelSheet: View {
+    enum FuelField {
+        case odo, price, total, liters
+    }
+
     @EnvironmentObject private var appState: AppState
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
@@ -389,8 +397,8 @@ private struct AddFuelSheet: View {
     @State private var totalPriceText = ""
     @State private var station = "ANCAP Super 95"
     @State private var isFullTank = true
-    @State private var lastEditedAnchor = "liters"
-    @State private var isUpdatingFromFormula = false
+    @State private var lastEditedAnchor: FuelField = .liters
+    @FocusState private var focusedField: FuelField?
 
     private let stationPresets = ["ANCAP 95", "ANCAP 97", "AXION", "DISA"]
 
@@ -426,6 +434,7 @@ private struct AddFuelSheet: View {
                         TextField("0", text: $odoText)
                             .keyboardType(.decimalPad)
                             .multilineTextAlignment(.trailing)
+                            .focused($focusedField, equals: .odo)
                     }
                     HStack {
                         Text("Precio actual ($/L)")
@@ -434,8 +443,11 @@ private struct AddFuelSheet: View {
                             .keyboardType(.decimalPad)
                             .multilineTextAlignment(.trailing)
                             .foregroundStyle(HimaTheme.amber)
+                            .focused($focusedField, equals: .price)
                             .onChange(of: pricePerLiterText) { _, _ in
-                                recalculateForPriceChange()
+                                if focusedField == .price {
+                                    recalculateForPriceChange()
+                                }
                             }
                     }
                     HStack {
@@ -446,8 +458,11 @@ private struct AddFuelSheet: View {
                             .multilineTextAlignment(.trailing)
                             .fontWeight(.bold)
                             .foregroundStyle(HimaTheme.safeGreen)
+                            .focused($focusedField, equals: .total)
                             .onChange(of: totalPriceText) { _, _ in
-                                recalculateLitersFromTotal()
+                                if focusedField == .total {
+                                    recalculateLitersFromTotal()
+                                }
                             }
                     }
                     HStack {
@@ -456,8 +471,11 @@ private struct AddFuelSheet: View {
                         TextField("12.5", text: $litersText)
                             .keyboardType(.decimalPad)
                             .multilineTextAlignment(.trailing)
+                            .focused($focusedField, equals: .liters)
                             .onChange(of: litersText) { _, _ in
-                                recalculateTotalFromLiters()
+                                if focusedField == .liters {
+                                    recalculateTotalFromLiters()
+                                }
                             }
                     }
                     Toggle("Tanque lleno (Full Tank)", isOn: $isFullTank)
@@ -521,26 +539,19 @@ private struct AddFuelSheet: View {
     }
 
     private func recalculateTotalFromLiters() {
-        guard !isUpdatingFromFormula else { return }
-        lastEditedAnchor = "liters"
+        lastEditedAnchor = .liters
         guard let liters = parseNumber(litersText), let unitPrice = parseNumber(pricePerLiterText), liters > 0, unitPrice > 0 else { return }
-        isUpdatingFromFormula = true
         totalPriceText = String(format: "%.0f", liters * unitPrice)
-        isUpdatingFromFormula = false
     }
 
     private func recalculateLitersFromTotal() {
-        guard !isUpdatingFromFormula else { return }
-        lastEditedAnchor = "total"
+        lastEditedAnchor = .total
         guard let total = parseNumber(totalPriceText), let unitPrice = parseNumber(pricePerLiterText), total > 0, unitPrice > 0 else { return }
-        isUpdatingFromFormula = true
         litersText = String(format: "%.2f", total / unitPrice)
-        isUpdatingFromFormula = false
     }
 
     private func recalculateForPriceChange() {
-        guard !isUpdatingFromFormula else { return }
-        if lastEditedAnchor == "total" {
+        if lastEditedAnchor == .total {
             recalculateLitersFromTotal()
         } else {
             recalculateTotalFromLiters()

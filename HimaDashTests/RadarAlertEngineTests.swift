@@ -101,4 +101,156 @@ final class RadarAlertEngineTests: XCTestCase {
         XCTAssertEqual(RoadSpeedLimitMatcher.matchClosest(at: onRoad, segments: [seg])?.speedLimitKmh, 75)
         XCTAssertNil(RoadSpeedLimitMatcher.matchClosest(at: farOff, segments: [seg]))
     }
+
+    func testJustPassedRadarClearsAlertAndNearestImmediately() {
+        let cam = CameraCandidate(
+            id: UUID(),
+            name: "Radar Pasado",
+            kind: .fixedRadar,
+            latitude: -34.6001, // ~11m south (behind) rider heading north
+            longitude: -58.3800,
+            speedLimitKmh: 60,
+            directionDegrees: 0,
+            isEnabled: true
+        )
+        let rider = CLLocationCoordinate2D(latitude: -34.6000, longitude: -58.3800)
+
+        let res = RadarProximityEvaluator.evaluate(
+            riderLocation: rider,
+            riderCourseDegrees: 0,
+            riderSpeedKmh: 50,
+            cameras: [cam]
+        )
+
+        XCTAssertNil(res.alert)
+        XCTAssertNil(res.nearestDistanceMeters)
+    }
+
+    func testOppositeAndCrossDirectionCamerasAreIgnored() {
+        let rider = CLLocationCoordinate2D(latitude: -34.6000, longitude: -58.3800)
+        let opposite = CameraCandidate(
+            id: UUID(),
+            name: "Radar Contrario",
+            kind: .fixedRadar,
+            latitude: -34.5975,
+            longitude: -58.3800,
+            speedLimitKmh: 60,
+            directionDegrees: 180,
+            isEnabled: true
+        )
+        let crossStreet = CameraCandidate(
+            id: UUID(),
+            name: "Radar Transversal",
+            kind: .fixedRadar,
+            latitude: -34.5975,
+            longitude: -58.3800,
+            speedLimitKmh: 60,
+            directionDegrees: 90,
+            isEnabled: true
+        )
+
+        let res = RadarProximityEvaluator.evaluate(
+            riderLocation: rider,
+            riderCourseDegrees: 0,
+            riderSpeedKmh: 55,
+            cameras: [opposite, crossStreet]
+        )
+
+        XCTAssertNil(res.alert)
+        XCTAssertNil(res.nearestDistanceMeters)
+    }
+
+    func testParallelStreetCameraIsIgnored() {
+        let rider = CLLocationCoordinate2D(latitude: -34.6000, longitude: -58.3800)
+        // ~67m north and ~60m east (~90m total distance, lateral > 40m)
+        let parallel = CameraCandidate(
+            id: UUID(),
+            name: "Radar Paralela",
+            kind: .fixedRadar,
+            latitude: -34.5994,
+            longitude: -58.37935,
+            speedLimitKmh: 60,
+            directionDegrees: 0,
+            isEnabled: true
+        )
+
+        let res = RadarProximityEvaluator.evaluate(
+            riderLocation: rider,
+            riderCourseDegrees: 0,
+            riderSpeedKmh: 65,
+            cameras: [parallel]
+        )
+
+        XCTAssertNil(res.alert)
+        XCTAssertNil(res.nearestDistanceMeters)
+    }
+
+    func testActiveRouteCorridorFiltering() {
+        let route = [
+            CLLocationCoordinate2D(latitude: -34.6050, longitude: -58.3800),
+            CLLocationCoordinate2D(latitude: -34.5900, longitude: -58.3800)
+        ]
+        let rider = CLLocationCoordinate2D(latitude: -34.6000, longitude: -58.3800)
+        let onRouteAhead = CameraCandidate(
+            id: UUID(),
+            name: "En Ruta",
+            kind: .fixedRadar,
+            latitude: -34.5970,
+            longitude: -58.3800,
+            speedLimitKmh: 60,
+            directionDegrees: nil,
+            isEnabled: true
+        )
+        let offRouteParallel = CameraCandidate(
+            id: UUID(),
+            name: "Otra Calle",
+            kind: .fixedRadar,
+            latitude: -34.5980,
+            longitude: -58.3790, // ~92m east of route corridor
+            speedLimitKmh: 60,
+            directionDegrees: nil,
+            isEnabled: true
+        )
+        let behindAlongRoute = CameraCandidate(
+            id: UUID(),
+            name: "Atrás en Ruta",
+            kind: .fixedRadar,
+            latitude: -34.6020,
+            longitude: -58.3800,
+            speedLimitKmh: 60,
+            directionDegrees: nil,
+            isEnabled: true
+        )
+
+        let onRes = RadarProximityEvaluator.evaluate(
+            riderLocation: rider,
+            riderCourseDegrees: 0,
+            riderSpeedKmh: 60,
+            cameras: [onRouteAhead, offRouteParallel, behindAlongRoute],
+            routeCoordinates: route
+        )
+        XCTAssertEqual(onRes.alert?.cameraID, onRouteAhead.id)
+
+        let offOnlyRes = RadarProximityEvaluator.evaluate(
+            riderLocation: rider,
+            riderCourseDegrees: 0,
+            riderSpeedKmh: 60,
+            cameras: [offRouteParallel, behindAlongRoute],
+            routeCoordinates: route
+        )
+        XCTAssertNil(offOnlyRes.alert)
+        XCTAssertNil(offOnlyRes.nearestDistanceMeters)
+    }
+
+    func testRemainingDistanceAlongPolylineAndOffsetCoordinate() {
+        let start = CLLocationCoordinate2D(latitude: -34.6000, longitude: -58.3800)
+        let mid = GeoMath.offsetCoordinate(from: start, distanceMeters: 500, bearingDegrees: 0)
+        let end = GeoMath.offsetCoordinate(from: mid, distanceMeters: 500, bearingDegrees: 0)
+        let rider = GeoMath.offsetCoordinate(from: start, distanceMeters: 200, bearingDegrees: 0)
+
+        let progress = GeoMath.remainingDistanceAlongPolyline(from: rider, polyline: [start, mid, end])
+        XCTAssertEqual(progress.closestSegmentIndex, 0)
+        XCTAssertEqual(progress.closestDistanceMeters, 0, accuracy: 2.0)
+        XCTAssertEqual(progress.remainingMeters, 800, accuracy: 5.0)
+    }
 }

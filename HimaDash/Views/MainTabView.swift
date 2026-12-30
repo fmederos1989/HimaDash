@@ -4,6 +4,7 @@ import SwiftData
 struct MainTabView: View {
     @EnvironmentObject private var appState: AppState
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         ZStack(alignment: .top) {
@@ -114,6 +115,10 @@ struct MainTabView: View {
         .animation(.spring(response: 0.35, dampingFraction: 0.8), value: appState.toastMessage)
         .onAppear {
             appState.configure(modelContext: modelContext)
+            appState.syncIdleTimer(isActive: scenePhase == .active)
+        }
+        .onChange(of: scenePhase) { _, newPhase in
+            appState.syncIdleTimer(isActive: newPhase == .active)
         }
         .sheet(isPresented: $appState.showQuickReportSheet) {
             QuickReportSheet()

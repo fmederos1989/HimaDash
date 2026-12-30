@@ -105,14 +105,22 @@ final class RoadSpeedLimitService: ObservableObject {
     @Published var currentRoadLimitKmh: Int?
     @Published var currentRoadName: String?
     @Published var isEstimatedFallback: Bool = false
-    @Published var useUruguayUrbanFallback: Bool = true
+    @Published var useUruguayUrbanFallback: Bool = true {
+        didSet {
+            UserDefaults.standard.set(useUruguayUrbanFallback, forKey: Self.fallbackPrefKey)
+        }
+    }
     @Published var cachedSegmentsCount: Int = 0
     @Published var isFetchingOSM: Bool = false
 
+    private static let fallbackPrefKey = "com.himadash.roadSpeed.uruguayUrbanFallback"
+
     private var segmentsByID: [String: RoadSpeedSegment] = [:]
     private var tileFetchedAt: [String: Date] = [:]
+    private var tileFailedAt: [String: Date] = [:]
     private let tileSizeDegrees: Double = 0.04
     private let tileTTLSeconds: TimeInterval = 20 * 60
+    private let tileFailureBackoffSeconds: TimeInterval = 60
     private let endpoints = [
         "https://overpass-api.de/api/interpreter",
         "https://overpass.kumi.systems/api/interpreter"
@@ -132,6 +140,9 @@ final class RoadSpeedLimitService: ObservableObject {
     }
 
     init() {
+        if UserDefaults.standard.object(forKey: Self.fallbackPrefKey) != nil {
+            self.useUruguayUrbanFallback = UserDefaults.standard.bool(forKey: Self.fallbackPrefKey)
+        }
         seedMontevideoDemoSegments()
     }
 
@@ -173,16 +184,26 @@ final class RoadSpeedLimitService: ObservableObject {
     private func maybeFetchTile(around coord: CLLocationCoordinate2D) {
         guard !isFetchingOSM else { return }
         let key = tileKey(for: coord)
-        if let last = tileFetchedAt[key], Date().timeIntervalSince(last) < tileTTLSeconds {
+        let now = Date()
+        if let last = tileFetchedAt[key], now.timeIntervalSince(last) < tileTTLSeconds {
             return
         }
-        tileFetchedAt[key] = Date()
+        if let failed = tileFailedAt[key], now.timeIntervalSince(failed) < tileFailureBackoffSeconds {
+            return
+        }
         Task {
-            await fetchWaysWithMaxSpeed(around: coord)
+            let ok = await fetchWaysWithMaxSpeed(around: coord)
+            if ok {
+                tileFetchedAt[key] = Date()
+                tileFailedAt.removeValue(forKey: key)
+            } else {
+                tileFailedAt[key] = Date()
+            }
         }
     }
 
-    func fetchWaysWithMaxSpeed(around center: CLLocationCoordinate2D) async {
+    @discardableResult
+    func fetchWaysWithMaxSpeed(around center: CLLocationCoordinate2D) async -> Bool {
         isFetchingOSM = true
         defer { isFetchingOSM = false }
 
@@ -198,6 +219,7 @@ final class RoadSpeedLimitService: ObservableObject {
         out tags geom;
         """
 
+        let formAllowed = CharacterSet.urlQueryAllowed.subtracting(CharacterSet(charactersIn: "+&=?#"))
         for endpoint in endpoints {
             guard let url = URL(string: endpoint) else { continue }
             var request = URLRequest(url: url)
@@ -205,7 +227,7 @@ final class RoadSpeedLimitService: ObservableObject {
             request.timeoutInterval = 20
             request.setValue("application/x-www-form-urlencoded; charset=utf-8", forHTTPHeaderField: "Content-Type")
             request.setValue("HimaDash-iOS/1.0 (Himalayan 450 companion)", forHTTPHeaderField: "User-Agent")
-            let encoded = query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? query
+            let encoded = query.addingPercentEncoding(withAllowedCharacters: formAllowed) ?? query
             request.httpBody = "data=\(encoded)".data(using: .utf8)
 
             do {
@@ -214,7 +236,6 @@ final class RoadSpeedLimitService: ObservableObject {
                     continue
                 }
                 let decoded = try JSONDecoder().decode(OverpassWayResponse.self, from: data)
-                var added = 0
                 for way in decoded.elements {
                     guard let tags = way.tags,
                           let limit = RoadSpeedLimitMatcher.parseMaxSpeed(tags["maxspeed"]),
@@ -225,14 +246,14 @@ final class RoadSpeedLimitService: ObservableObject {
                     let coords = geom.map { CoordinatePoint(lat: $0.lat, lon: $0.lon) }
                     let name = tags["name"] ?? tags["ref"] ?? "Calle"
                     segmentsByID[id] = RoadSpeedSegment(id: id, name: name, speedLimitKmh: limit, coords: coords, isFromOSM: true)
-                    added += 1
                 }
                 cachedSegmentsCount = segmentsByID.count
-                if added > 0 { break }
+                return true
             } catch {
                 continue
             }
         }
+        return false
     }
 
     private func seedMontevideoDemoSegments() {

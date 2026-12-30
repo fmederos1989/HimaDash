@@ -2,6 +2,15 @@ import SwiftUI
 
 struct TripperProtocolSettingsView: View {
     @EnvironmentObject private var appState: AppState
+
+    var body: some View {
+        TripperProtocolSettingsContentView(mgr: appState.tripperManager)
+    }
+}
+
+private struct TripperProtocolSettingsContentView: View {
+    @EnvironmentObject private var appState: AppState
+    @ObservedObject var mgr: TripperDashManager
     @Environment(\.dismiss) private var dismiss
 
     @State private var dashSSIDText = ""
@@ -17,9 +26,9 @@ struct TripperProtocolSettingsView: View {
     @State private var resolutionPreset: DashResolutionPreset = .k1g526x300
     @State private var skipRSA = false
     @State private var autoConnect = false
-    @State private var keepAwake = false
+    @State private var keepAwake = true
     @State private var keepAliveWhenLocked = true
-    @State private var hideNativeBubble = true
+    @State private var hideNativeBubble = false
     @State private var isDetectingSSID = false
 
     var body: some View {
@@ -115,10 +124,14 @@ struct TripperProtocolSettingsView: View {
                     Toggle("Auto-conectar al detectar Wi-Fi", isOn: $autoConnect)
                     Toggle("Mantener vivo con pantalla bloqueada 🔒", isOn: $keepAliveWhenLocked)
                         .tint(HimaTheme.safeGreen)
-                    Toggle("Mantener pantalla encendida al proyectar", isOn: $keepAwake)
-                    Toggle("Ocultar burbuja nativa de la moto", isOn: $hideNativeBubble)
+                    Toggle("Mantener pantalla encendida (tipo Waze)", isOn: $keepAwake)
                         .tint(HimaTheme.amber)
-                    Text("Activado deja solo el mapa y las indicaciones limpias de HimaDash (sin la burbuja blanca ni flechas ajenas de la moto). Desactivalo si necesitás usar el zoom con el joystick del manillar en modo mapa.")
+                    Text("Evita que el iPhone se apague solo mientras usás HimaDash. Siempre podés bloquearlo manualmente con el botón lateral.")
+                        .font(.caption2)
+                        .foregroundStyle(HimaTheme.textSecondary)
+                    Toggle("Ocultar burbuja nativa (desactiva joystick)", isOn: $hideNativeBubble)
+                        .tint(HimaTheme.amber)
+                    Text("Desactivado (recomendado): habilita el joystick del manillar (izq/der zoom, abajo cambiar modo, arriba cancelar ruta) sin la rotonda fantasma. Activarlo oculta la burbuja blanca pero el tablero deja de enviar botones.")
                         .font(.caption2)
                         .foregroundStyle(HimaTheme.textSecondary)
                     Text("En iOS sideloaded sin entitlement de multicast, el modo Automático prueba Broadcast (192.168.1.255:2000) y cambia solo a Unicast (192.168.1.1:2000) si iOS lo bloquea.")

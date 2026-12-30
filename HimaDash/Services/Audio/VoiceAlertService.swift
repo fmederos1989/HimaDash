@@ -4,33 +4,33 @@ import AudioToolbox
 import UIKit
 
 enum VoiceStyle: String, CaseIterable, Identifiable {
-    case sultry
     case natural
+    case sultry
     case sport
 
     var id: String { rawValue }
 
     var displayName: String {
         switch self {
-        case .sultry: return "Femenina Sensual / Cálida"
-        case .natural: return "Femenina Natural"
-        case .sport: return "Directa / Deportiva"
+        case .natural: return "Natural / Fluida"
+        case .sultry: return "Cálida / Suave"
+        case .sport: return "Directa / Rápida"
         }
     }
 
-    var rateMultiplier: Float {
+    var speechRate: Float {
         switch self {
-        case .sultry: return 0.90
-        case .natural: return 0.96
-        case .sport: return 1.04
+        case .natural: return 0.52
+        case .sultry: return 0.50
+        case .sport: return 0.55
         }
     }
 
     var pitchMultiplier: Float {
         switch self {
-        case .sultry: return 0.92
-        case .natural: return 0.98
-        case .sport: return 1.02
+        case .natural: return 1.00
+        case .sultry: return 0.98
+        case .sport: return 1.00
         }
     }
 }
@@ -39,26 +39,43 @@ enum VoiceStyle: String, CaseIterable, Identifiable {
 final class VoiceAlertService: ObservableObject {
     private static let styleStorageKey = "himadash.voice.style"
     private static let identifierStorageKey = "himadash.voice.identifier"
+    private static let naturalMigrationKey = "himadash.voice.style.migratedNatural.v1"
+    private static let voiceEnabledKey = "himadash.voice.enabled"
+    private static let chimeEnabledKey = "himadash.voice.chime"
+    private static let hapticsEnabledKey = "himadash.voice.haptics"
+
+    private static let excludedRoboticNames: [String] = [
+        "zarvox", "trinoids", "whisper", "wobble", "bells", "boing",
+        "bubbles", "cellos", "jester", "organ", "superstar", "good news",
+        "bad news", "bahh", "albert", "flo", "grandma", "shelley",
+        "kathy", "eddy", "reed", "rocko", "sandy", "grandpa",
+        "junior", "ralph", "fred", "bruce", "agnes", "vicki", "princess"
+    ]
 
     private static let excludedMaleNames: Set<String> = [
-        "diego", "jorge", "juan", "carlos", "eddy", "reed", "rocko",
-        "grandpa", "sandy", "marcos", "alvaro", "álvaro", "mateo",
-        "tomas", "tomás", "pablo"
+        "diego", "jorge", "juan", "carlos", "marcos", "alvaro",
+        "álvaro", "mateo", "tomas", "tomás", "pablo"
     ]
 
     private static let preferredFemaleNames: [String] = [
-        "paulina", "sofia", "sofía", "valentina", "isabela", "elena",
+        "paulina", "sofia", "sofía", "isabela", "valentina", "elena",
         "camila", "lucia", "lucía", "jimena", "monica", "mónica",
-        "marisol", "soledad", "angelica", "angélica", "francisca"
+        "marisol", "soledad", "angelica", "angélica", "francisca", "siri"
     ]
 
     private static let preferredLocales: [String] = [
-        "es-UY", "es-AR", "es-MX", "es-419", "es-CO", "es-CL", "es-ES"
+        "es-AR", "es-UY", "es-MX", "es-419", "es-US", "es-CO", "es-CL", "es-ES"
     ]
 
-    @Published var isVoiceEnabled: Bool = true
-    @Published var isChimeEnabled: Bool = true
-    @Published var isHapticsEnabled: Bool = true
+    @Published var isVoiceEnabled: Bool = true {
+        didSet { UserDefaults.standard.set(isVoiceEnabled, forKey: Self.voiceEnabledKey) }
+    }
+    @Published var isChimeEnabled: Bool = true {
+        didSet { UserDefaults.standard.set(isChimeEnabled, forKey: Self.chimeEnabledKey) }
+    }
+    @Published var isHapticsEnabled: Bool = true {
+        didSet { UserDefaults.standard.set(isHapticsEnabled, forKey: Self.hapticsEnabledKey) }
+    }
     @Published var voiceStyle: VoiceStyle {
         didSet { UserDefaults.standard.set(voiceStyle.rawValue, forKey: Self.styleStorageKey) }
     }
@@ -71,24 +88,61 @@ final class VoiceAlertService: ObservableObject {
     private var lastSpokenMessage: String = ""
 
     init() {
-        let savedStyleRaw = UserDefaults.standard.string(forKey: Self.styleStorageKey) ?? ""
-        self.voiceStyle = VoiceStyle(rawValue: savedStyleRaw) ?? .sultry
+        if UserDefaults.standard.object(forKey: Self.voiceEnabledKey) != nil {
+            self.isVoiceEnabled = UserDefaults.standard.bool(forKey: Self.voiceEnabledKey)
+        }
+        if UserDefaults.standard.object(forKey: Self.chimeEnabledKey) != nil {
+            self.isChimeEnabled = UserDefaults.standard.bool(forKey: Self.chimeEnabledKey)
+        }
+        if UserDefaults.standard.object(forKey: Self.hapticsEnabledKey) != nil {
+            self.isHapticsEnabled = UserDefaults.standard.bool(forKey: Self.hapticsEnabledKey)
+        }
+        if !UserDefaults.standard.bool(forKey: Self.naturalMigrationKey) {
+            UserDefaults.standard.set(VoiceStyle.natural.rawValue, forKey: Self.styleStorageKey)
+            UserDefaults.standard.set(true, forKey: Self.naturalMigrationKey)
+            self.voiceStyle = .natural
+        } else {
+            let savedStyleRaw = UserDefaults.standard.string(forKey: Self.styleStorageKey) ?? ""
+            self.voiceStyle = VoiceStyle(rawValue: savedStyleRaw) ?? .natural
+        }
         self.selectedVoiceIdentifier = UserDefaults.standard.string(forKey: Self.identifierStorageKey) ?? ""
+    }
+
+    var activeVoiceLabel: String {
+        guard let voice = resolveActiveVoice() else { return "Sin voz española" }
+        return voiceDisplayName(voice)
+    }
+
+    var isUsingCompactVoice: Bool {
+        guard let voice = resolveActiveVoice() else { return true }
+        return Self.qualityRank(for: voice) <= 1
     }
 
     func availableFemaleSpanishVoices() -> [AVSpeechSynthesisVoice] {
         let spanish = AVSpeechSynthesisVoice.speechVoices().filter { $0.language.hasPrefix("es") }
-        let nonMale = spanish.filter { voice in
+        let nonRobotic = spanish.filter { !Self.isRoboticVoice($0) }
+        let basePool = nonRobotic.isEmpty ? spanish : nonRobotic
+
+        let nonMale = basePool.filter { voice in
             let lower = voice.name.lowercased()
             return !Self.excludedMaleNames.contains(where: { lower.contains($0) })
         }
-        let femalePreferred = nonMale.filter { $0.gender == .female }
-        let pool = femalePreferred.isEmpty ? (nonMale.isEmpty ? spanish : nonMale) : femalePreferred
+        let femaleHigh = nonMale.filter { $0.gender == .female && Self.qualityRank(for: $0) >= 2 }
+        let pool: [AVSpeechSynthesisVoice]
+        if !femaleHigh.isEmpty {
+            pool = nonMale
+        } else {
+            pool = nonMale.isEmpty ? basePool : nonMale
+        }
 
         return pool.sorted { a, b in
-            let qa = Self.qualityRank(a.quality)
-            let qb = Self.qualityRank(b.quality)
+            let qa = Self.qualityRank(for: a)
+            let qb = Self.qualityRank(for: b)
             if qa != qb { return qa > qb }
+
+            let fa = (a.gender == .female) ? 0 : 1
+            let fb = (b.gender == .female) ? 0 : 1
+            if fa != fb { return fa < fb }
 
             let na = Self.nameRank(a.name)
             let nb = Self.nameRank(b.name)
@@ -104,19 +158,33 @@ final class VoiceAlertService: ObservableObject {
 
     func voiceDisplayName(_ voice: AVSpeechSynthesisVoice) -> String {
         let badge: String
-        switch voice.quality {
-        case .premium: badge = " ★ HD"
-        case .enhanced: badge = " ★ HD"
+        switch Self.qualityRank(for: voice) {
+        case 4: badge = " ★ Premium"
+        case 3: badge = " ★ Mejorada"
+        case 2: badge = " ★ Siri"
         default: badge = ""
         }
         return "\(voice.name) (\(voice.language))\(badge)"
     }
 
-    private static func qualityRank(_ quality: AVSpeechSynthesisVoiceQuality) -> Int {
-        switch quality {
-        case .premium: return 3
-        case .enhanced: return 2
-        default: return 1
+    private static func isRoboticVoice(_ voice: AVSpeechSynthesisVoice) -> Bool {
+        let idLower = voice.identifier.lowercased()
+        if idLower.contains("eloquence") || idLower.contains("speech.synthesis.voice.") {
+            return true
+        }
+        let nameLower = voice.name.lowercased()
+        return excludedRoboticNames.contains(where: { nameLower.contains($0) })
+    }
+
+    private static func qualityRank(for voice: AVSpeechSynthesisVoice) -> Int {
+        switch voice.quality {
+        case .premium: return 4
+        case .enhanced: return 3
+        default:
+            if voice.identifier.lowercased().contains("siri") {
+                return 2
+            }
+            return 1
         }
     }
 
@@ -137,7 +205,8 @@ final class VoiceAlertService: ObservableObject {
 
     private func resolveActiveVoice() -> AVSpeechSynthesisVoice? {
         if !selectedVoiceIdentifier.isEmpty,
-           let chosen = AVSpeechSynthesisVoice(identifier: selectedVoiceIdentifier) {
+           let chosen = AVSpeechSynthesisVoice(identifier: selectedVoiceIdentifier),
+           !Self.isRoboticVoice(chosen) {
             return chosen
         }
         return availableFemaleSpanishVoices().first ?? Self.fallbackSpanishVoice()
@@ -157,7 +226,7 @@ final class VoiceAlertService: ObservableObject {
         try? session.setCategory(
             .playback,
             mode: .voicePrompt,
-            options: [.duckOthers, .interruptSpokenAudioAndMixWithOthers]
+            options: [.mixWithOthers, .duckOthers, .interruptSpokenAudioAndMixWithOthers]
         )
         try? session.setActive(true, options: [])
     }
@@ -172,9 +241,58 @@ final class VoiceAlertService: ObservableObject {
         AudioServicesPlaySystemSound(urgent ? 1005 : 1057)
     }
 
+    nonisolated static func normalizeTextForSpeech(_ text: String) -> String {
+        var result = text
+            .replacingOccurrences(of: "...", with: ", ")
+            .replacingOccurrences(of: "…", with: ", ")
+            .replacingOccurrences(of: "Av. ", with: "Avenida ")
+            .replacingOccurrences(of: "Bv. ", with: "Bulevar ")
+            .replacingOccurrences(of: "Blvr. ", with: "Bulevar ")
+            .replacingOccurrences(of: "Gral. ", with: "General ")
+            .replacingOccurrences(of: "Dr. ", with: "Doctor ")
+            .replacingOccurrences(of: "km/h", with: "kilómetros por hora")
+
+        // Convert decimal dots before "kilómetros" (e.g. "1.5 kilómetros" -> "1 coma 5 kilómetros")
+        if let regex = try? NSRegularExpression(pattern: #"(\d+)\.(\d+)\s+kilómetros"#) {
+            let range = NSRange(result.startIndex..., in: result)
+            result = regex.stringByReplacingMatches(in: result, range: range, withTemplate: "$1 coma $2 kilómetros")
+        }
+
+        // Collapse duplicate whitespace
+        let collapsed = result
+            .components(separatedBy: .whitespacesAndNewlines)
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
+        return collapsed
+    }
+
+    nonisolated static func formatSpokenDistance(_ meters: Double) -> String {
+        guard meters.isFinite, meters >= 0 else { return "" }
+        if meters < 60 {
+            return "50 metros"
+        }
+        if meters < 100 {
+            let rounded = Int((meters / 10.0).rounded() * 10.0)
+            return "\(rounded) metros"
+        }
+        if meters < 950 {
+            let rounded = Int((meters / 50.0).rounded() * 50.0)
+            return "\(rounded) metros"
+        }
+        let kmTenths = (meters / 100.0).rounded() / 10.0
+        if abs(kmTenths - 1.0) < 0.01 {
+            return "1 kilómetro"
+        }
+        if abs(kmTenths - kmTenths.rounded()) < 0.01 {
+            return "\(Int(kmTenths.rounded())) kilómetros"
+        }
+        let formatted = String(format: "%.1f", kmTenths).replacingOccurrences(of: ".", with: " coma ")
+        return "\(formatted) kilómetros"
+    }
+
     func speak(_ text: String, force: Bool = false, minCooldown: TimeInterval = 4.0) {
         guard isVoiceEnabled else { return }
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = Self.normalizeTextForSpeech(text)
         guard !trimmed.isEmpty else { return }
 
         let now = Date()
@@ -197,8 +315,11 @@ final class VoiceAlertService: ObservableObject {
 
         let utterance = AVSpeechUtterance(string: trimmed)
         utterance.voice = resolveActiveVoice()
-        utterance.rate = AVSpeechUtteranceDefaultSpeechRate * voiceStyle.rateMultiplier
+        utterance.rate = voiceStyle.speechRate
         utterance.pitchMultiplier = voiceStyle.pitchMultiplier
+        utterance.preUtteranceDelay = 0.0
+        utterance.postUtteranceDelay = 0.05
+        utterance.prefersAssistiveTechnologySettings = false
         utterance.volume = 1.0
         synthesizer.speak(utterance)
     }
@@ -207,41 +328,33 @@ final class VoiceAlertService: ObservableObject {
         let urgent = alert.severity == .overspeed || alert.severity == .imminent
         playRadarChime(urgent: urgent)
 
-        let distText = GeoMath.formatDistance(alert.distanceMeters)
-            .replacingOccurrences(of: " m", with: " metros")
-            .replacingOccurrences(of: " km", with: " kilómetros")
-
-        let limitClause: String
-        if let limit = alert.speedLimitKmh {
-            limitClause = ". Máxima \(limit)"
-        } else {
-            limitClause = ""
-        }
+        let distText = Self.formatSpokenDistance(alert.distanceMeters)
+        let limitClause = alert.speedLimitKmh.map { ", máxima \($0)" } ?? ""
 
         switch voiceStyle {
-        case .sultry:
-            if alert.isOverspeeding {
-                speak("Bajá un poquito, mi amor... hay \(alert.kind.spokenLabel) a \(distText)\(limitClause)", force: true)
-            } else if alert.severity == .imminent {
-                speak("Despacito... \(alert.kind.spokenLabel) en \(distText)\(limitClause)", force: false, minCooldown: 6.0)
-            } else {
-                speak("Ojo, lindo... \(alert.kind.spokenLabel) a \(distText)\(limitClause)", force: false, minCooldown: 8.0)
-            }
         case .natural:
             if alert.isOverspeeding {
-                speak("Bajá la velocidad, \(alert.kind.spokenLabel) a \(distText)\(limitClause)", force: true)
+                speak("Bajá la velocidad, \(alert.kind.spokenLabel) a \(distText)\(limitClause).", force: true)
             } else if alert.severity == .imminent {
-                speak("\(alert.kind.spokenLabel) en \(distText)\(limitClause)", force: false, minCooldown: 6.0)
+                speak("\(alert.kind.spokenLabel) en \(distText)\(limitClause).", force: false, minCooldown: 6.0)
             } else {
-                speak("Precaución, \(alert.kind.spokenLabel) a \(distText)\(limitClause)", force: false, minCooldown: 8.0)
+                speak("Precaución, \(alert.kind.spokenLabel) a \(distText)\(limitClause).", force: false, minCooldown: 8.0)
+            }
+        case .sultry:
+            if alert.isOverspeeding {
+                speak("Bajá un poco la velocidad, hay \(alert.kind.spokenLabel) a \(distText)\(limitClause).", force: true)
+            } else if alert.severity == .imminent {
+                speak("Atento, \(alert.kind.spokenLabel) en \(distText)\(limitClause).", force: false, minCooldown: 6.0)
+            } else {
+                speak("Ojo más adelante, \(alert.kind.spokenLabel) a \(distText)\(limitClause).", force: false, minCooldown: 8.0)
             }
         case .sport:
             if alert.isOverspeeding {
-                speak("¡Exceso! \(alert.kind.spokenLabel) a \(distText)\(limitClause)", force: true)
+                speak("Exceso de velocidad, \(alert.kind.spokenLabel) a \(distText)\(limitClause).", force: true)
             } else if alert.severity == .imminent {
-                speak("\(alert.kind.spokenLabel), \(distText)\(limitClause)", force: false, minCooldown: 6.0)
+                speak("\(alert.kind.spokenLabel), \(distText)\(limitClause).", force: false, minCooldown: 6.0)
             } else {
-                speak("Atención, \(alert.kind.spokenLabel), \(distText)\(limitClause)", force: false, minCooldown: 8.0)
+                speak("Atención, \(alert.kind.spokenLabel) a \(distText)\(limitClause).", force: false, minCooldown: 8.0)
             }
         }
     }
@@ -249,12 +362,12 @@ final class VoiceAlertService: ObservableObject {
     func testAlert() {
         playRadarChime(urgent: false)
         switch voiceStyle {
-        case .sultry:
-            speak("Hola... soy tu copiloto en la Himalayan. Ojo, radar fijo a 500 metros... bajá a 60 y disfrutá el viaje.", force: true)
         case .natural:
-            speak("Hola, soy tu copiloto. Radar fijo a 500 metros. Máxima 60.", force: true)
+            speak("Hola, soy tu copiloto. Radar fijo a 500 metros, máxima 60.", force: true)
+        case .sultry:
+            speak("Hola, te aviso que tenés un radar fijo a 500 metros, bajá a 60.", force: true)
         case .sport:
-            speak("Atención, radar fijo a 500 metros. Máxima 60.", force: true)
+            speak("Atención, radar fijo a 500 metros, máxima 60.", force: true)
         }
     }
 }

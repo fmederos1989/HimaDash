@@ -96,9 +96,17 @@ struct RoutesHistoryView: View {
                     } else {
                         Button {
                             if appState.recorder.isRecording {
-                                _ = appState.recorder.finishAndSave()
+                                let recordedKm = appState.recorder.distanceMeters / 1000.0
+                                if let saved = appState.recorder.finishAndSave() {
+                                    appState.motorcycleOdometerKm += recordedKm
+                                    appState.showToast("Ruta '\(saved.name)' guardada")
+                                } else {
+                                    appState.showToast("Recorrido muy corto (<15 m), no se guardó")
+                                }
                             } else {
+                                appState.locationEngine.setBackgroundTrackingEnabled(true)
                                 appState.recorder.startRecording(terrain: .ruta)
+                                appState.showToast("Grabando ruta GPS")
                             }
                         } label: {
                             Image(systemName: appState.recorder.isRecording ? "stop.circle.fill" : "record.circle")
@@ -248,7 +256,11 @@ struct RoutesHistoryView: View {
                         }
                         .onDelete { offsets in
                             for idx in offsets {
-                                modelContext.delete(filteredRoutes[idx])
+                                let deleted = filteredRoutes[idx]
+                                if selectedRouteID == deleted.id {
+                                    selectedRouteID = nil
+                                }
+                                modelContext.delete(deleted)
                             }
                             try? modelContext.save()
                         }
@@ -272,8 +284,12 @@ struct RoutesHistoryView: View {
             .font(.caption.bold())
             .foregroundStyle(HimaTheme.amber)
             Button("Guardar") {
+                let recordedKm = appState.recorder.distanceMeters / 1000.0
                 if let saved = appState.recorder.finishAndSave() {
+                    appState.motorcycleOdometerKm += recordedKm
                     appState.showToast("Ruta '\(saved.name)' guardada")
+                } else {
+                    appState.showToast("Recorrido muy corto (<15 m), no se guardó")
                 }
             }
             .font(.caption.bold())

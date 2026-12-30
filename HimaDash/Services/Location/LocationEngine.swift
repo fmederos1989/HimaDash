@@ -90,9 +90,10 @@ final class LocationEngine: NSObject, ObservableObject, CLLocationManagerDelegat
 
     nonisolated func locationManager(_ manager: CLLocationManager, didUpdateHeading newHeading: CLHeading) {
         let heading = newHeading.trueHeading >= 0 ? newHeading.trueHeading : newHeading.magneticHeading
+        let accuracy = newHeading.headingAccuracy
         Task { @MainActor in
             guard !self.isSimulating else { return }
-            if self.speedKmh < 5.0 && heading >= 0 {
+            if self.speedKmh < 5.0 && heading >= 0 && accuracy >= 0 {
                 self.courseDegrees = heading
             }
         }
@@ -106,7 +107,7 @@ final class LocationEngine: NSObject, ObservableObject, CLLocationManagerDelegat
         if location.speed >= 0 {
             speedKmh = max(0, location.speed * 3.6)
         }
-        if location.course >= 0 {
+        if location.course >= 0 && speedKmh >= 5.0 && (location.courseAccuracy < 0 || location.courseAccuracy <= 45.0) {
             courseDegrees = location.course
         }
         onLocationUpdate?(location)

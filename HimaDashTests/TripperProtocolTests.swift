@@ -247,6 +247,41 @@ final class TripperProtocolTests: XCTestCase {
         XCTAssertEqual(frag.last![1] & 0x80, 0x80)
     }
 
+    func testKeepScreenAwakeDefaultAndDecoding() throws {
+        XCTAssertTrue(TripperDashConfig().keepScreenAwake)
+
+        let decodedEmpty = try JSONDecoder().decode(TripperDashConfig.self, from: Data("{}".utf8))
+        XCTAssertTrue(decodedEmpty.keepScreenAwake)
+
+        let decodedFalse = try JSONDecoder().decode(
+            TripperDashConfig.self,
+            from: Data(#"{"keepScreenAwake":false}"#.utf8)
+        )
+        XCTAssertFalse(decodedFalse.keepScreenAwake)
+    }
+
+    func testJoystickConfigDefaultAndVoiceFormatting() throws {
+        XCTAssertFalse(TripperDashConfig().hideNativeManeuverBubble)
+
+        let decodedEmpty = try JSONDecoder().decode(TripperDashConfig.self, from: Data("{}".utf8))
+        XCTAssertFalse(decodedEmpty.hideNativeManeuverBubble)
+
+        XCTAssertEqual(
+            VoiceAlertService.normalizeTextForSpeech("Av. Italia... a 1.5 kilómetros   a 60 km/h"),
+            "Avenida Italia, a 1 coma 5 kilómetros a 60 kilómetros por hora"
+        )
+        XCTAssertEqual(
+            VoiceAlertService.normalizeTextForSpeech("Bv. Artigas y Blvr. España — Gral. Rivera Dr. Soca"),
+            "Bulevar Artigas y Bulevar España — General Rivera Doctor Soca"
+        )
+        XCTAssertEqual(VoiceAlertService.formatSpokenDistance(35), "50 metros")
+        XCTAssertEqual(VoiceAlertService.formatSpokenDistance(78), "80 metros")
+        XCTAssertEqual(VoiceAlertService.formatSpokenDistance(480), "500 metros")
+        XCTAssertEqual(VoiceAlertService.formatSpokenDistance(1000), "1 kilómetro")
+        XCTAssertEqual(VoiceAlertService.formatSpokenDistance(1500), "1 coma 5 kilómetros")
+        XCTAssertEqual(VoiceAlertService.formatSpokenDistance(2000), "2 kilómetros")
+    }
+
     // MARK: - Minimal ASN.1 DER Parser Helper for Test Keypair
 
     private func parseRSAPublicKeyDER(_ der: Data) throws -> (modulus: Data, exponent: Data) {

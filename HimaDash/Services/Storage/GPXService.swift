@@ -94,7 +94,7 @@ enum GPXService {
             let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
             if line.isEmpty || line.hasPrefix("#") || line.hasPrefix(";") { continue }
 
-            let separator: Character = line.contains(";") ? ";" : ","
+            let separator: Character = detectCSVSeparator(line)
             let cols = splitCSVLine(line, separator: separator)
             guard cols.count >= 2 else { continue }
 
@@ -115,8 +115,13 @@ enum GPXService {
                 let nameIdx = header.firstIndex(where: { $0.contains("name") || $0.contains("nombre") || $0.contains("desc") })
 
                 let nameText = nameIdx.flatMap { $0 < cols.count ? cols[$0] : nil } ?? "Radar importado"
-                let explicitSpeed = speedIdx.flatMap { $0 < cols.count ? Int(cols[$0]) : nil }
-                let speedLimit = (explicitSpeed != nil && (20...160).contains(explicitSpeed!)) ? explicitSpeed : extractSpeedLimit(from: nameText)
+                let explicitSpeed = speedIdx.flatMap { idx -> Int? in
+                    guard idx < cols.count else { return nil }
+                    let raw = cols[idx].trimmingCharacters(in: .whitespaces)
+                    if let n = Int(raw), (20...160).contains(n) { return n }
+                    return extractSpeedLimit(from: raw)
+                }
+                let speedLimit = explicitSpeed ?? extractSpeedLimit(from: nameText)
                 let direction = dirIdx.flatMap { $0 < cols.count ? Double(cols[$0]) : nil }
                 let kind = classifyCameraKind(from: nameText)
 
@@ -250,6 +255,19 @@ enum GPXService {
         return false
     }
 
+    private static func detectCSVSeparator(_ line: String) -> Character {
+        var inQuotes = false
+        for char in line {
+            if char == "\"" {
+                inQuotes.toggle()
+            } else if !inQuotes {
+                if char == ";" { return ";" }
+                if char == "," { return "," }
+            }
+        }
+        return ","
+    }
+
     private static func splitCSVLine(_ line: String, separator: Character) -> [String] {
         var result: [String] = []
         var current = ""
@@ -342,35 +360,76 @@ private final class GPXWaypointParserDelegate: NSObject, XMLParserDelegate {
 }
 
 private final class GPXTrackParserDelegate: NSObject, XMLParserDelegate {
-    var trackName: String = ""
+    var trackName: String {
+        let primary = trackOrRouteName.trimmingCharacters(in: .whitespacesAndNewlines)
+        return primary.isEmpty ? metadataName.trimmingCharacters(in: .whitespacesAndNewlines) : primary
+    }
     var coordinates: [CLLocationCoordinate2D] = []
+
+    private var trackOrRouteName = ""
+    private var metadataName = ""
+    private var inWaypoint = false
+    private var inTrackOrRoute = false
+    private var inMetadata = false
     private var inName = false
-    private var capturedName = false
+    private var capturedTrackName = false
+    private var capturedMetadataName = false
 
     func parser(_ parser: XMLParser, didStartElement elementName: String, namespaceURI: String?, qualifiedName qName: String?, attributes attributeDict: [String: String] = [:]) {
         let tag = elementName.lowercased()
-        if tag == "name" && !capturedName {
-            inName = true
-        }
-        if tag == "trkpt" || tag == "rtept" {
+        switch tag {
+        case "wpt":
+            inWaypoint = true
+        case "trk", "rte":
+            inTrackOrRoute = true
+        case "metadata":
+            inMetadata = true
+        case "name":
+            if inTrackOrRoute && !inWaypoint && !capturedTrackName {
+                inName = true
+            } else if inMetadata && !inWaypoint && !capturedMetadataName {
+                inName = true
+            }
+        case "trkpt", "rtept":
             if let lat = attributeDict["lat"].flatMap(Double.init),
                let lon = attributeDict["lon"].flatMap(Double.init),
                GPXService.isValidCoordinate(lat: lat, lon: lon) {
                 coordinates.append(CLLocationCoordinate2D(latitude: lat, longitude: lon))
             }
+        default:
+            break
         }
     }
 
     func parser(_ parser: XMLParser, foundCharacters string: String) {
-        if inName {
-            trackName += string
+        guard inName else { return }
+        if inTrackOrRoute {
+            trackOrRouteName += string
+        } else if inMetadata {
+            metadataName += string
         }
     }
 
     func parser(_ parser: XMLParser, didEndElement elementName: String, namespaceURI: String?, qualifiedName qName: String?) {
-        if elementName.lowercased() == "name" && inName {
-            inName = false
-            capturedName = true
+        let tag = elementName.lowercased()
+        switch tag {
+        case "name":
+            if inName {
+                inName = false
+                if inTrackOrRoute {
+                    capturedTrackName = true
+                } else if inMetadata {
+                    capturedMetadataName = true
+                }
+            }
+        case "wpt":
+            inWaypoint = false
+        case "trk", "rte":
+            inTrackOrRoute = false
+        case "metadata":
+            inMetadata = false
+        default:
+            break
         }
     }
 }

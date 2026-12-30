@@ -390,9 +390,10 @@ final class TripperUDPSocket: @unchecked Sendable {
                 if err == EAGAIN || err == EWOULDBLOCK || err == EINTR {
                     continue
                 }
-                if isClosed() {
+                if err == EBADF || err == EINVAL || isClosed() {
                     break
                 }
+                usleep(10_000)
             }
         }
     }

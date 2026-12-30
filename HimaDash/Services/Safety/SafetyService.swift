@@ -3,6 +3,36 @@ import CoreMotion
 import CoreLocation
 import UIKit
 
+struct CrashDetectionEvaluator: Sendable {
+    private(set) var lastSpikeAt: Date?
+
+    mutating func ingest(gForce: Double, speedKmh: Double, at now: Date) -> Bool {
+        if gForce >= 4.2 && speedKmh >= 20.0 {
+            lastSpikeAt = now
+            return false
+        }
+        guard let spike = lastSpikeAt else { return false }
+        let elapsed = now.timeIntervalSince(spike)
+        if elapsed > 25.0 {
+            lastSpikeAt = nil
+            return false
+        }
+        if elapsed >= 3.0 && speedKmh >= 12.0 {
+            lastSpikeAt = nil
+            return false
+        }
+        if elapsed >= 6.0 && speedKmh < 4.0 {
+            lastSpikeAt = nil
+            return true
+        }
+        return false
+    }
+
+    mutating func reset() {
+        lastSpikeAt = nil
+    }
+}
+
 @MainActor
 final class SafetyService: ObservableObject {
     @Published var isCrashDetectionEnabled: Bool = false {
@@ -28,7 +58,7 @@ final class SafetyService: ObservableObject {
 
     private let motionManager = CMMotionManager()
     private var countdownTimer: Timer?
-    private var lastSpikeAt: Date?
+    private var crashEvaluator = CrashDetectionEvaluator()
 
     private static let enabledKey = "com.himadash.safety.crashEnabled"
     private static let contactNameKey = "com.himadash.safety.contactName"
@@ -48,16 +78,10 @@ final class SafetyService: ObservableObject {
         motionManager.accelerometerUpdateInterval = 0.2
         motionManager.startAccelerometerUpdates(to: .main) { [weak self] data, _ in
             guard let self, let acc = data?.acceleration else { return }
+            guard !self.isCrashCountdownActive else { return }
             let gForce = sqrt(acc.x * acc.x + acc.y * acc.y + acc.z * acc.z)
             let speed = self.currentSpeedProvider?() ?? 0
-
-            if gForce >= 4.2 && speed >= 20.0 {
-                self.lastSpikeAt = Date()
-            } else if let spike = self.lastSpikeAt,
-                      Date().timeIntervalSince(spike) >= 6.0,
-                      speed < 4.0,
-                      !self.isCrashCountdownActive {
-                self.lastSpikeAt = nil
+            if self.crashEvaluator.ingest(gForce: gForce, speedKmh: speed, at: Date()) {
                 self.triggerCrashAlert()
             }
         }
@@ -65,7 +89,7 @@ final class SafetyService: ObservableObject {
 
     func stopMonitoring() {
         motionManager.stopAccelerometerUpdates()
-        lastSpikeAt = nil
+        crashEvaluator.reset()
     }
 
     func triggerCrashAlert() {
@@ -83,6 +107,8 @@ final class SafetyService: ObservableObject {
                 } else {
                     self.countdownTimer?.invalidate()
                     self.countdownTimer = nil
+                    self.isCrashCountdownActive = false
+                    self.countdownSecondsRemaining = 30
                     self.openEmergencyShare()
                 }
             }
@@ -94,7 +120,7 @@ final class SafetyService: ObservableObject {
         countdownTimer = nil
         isCrashCountdownActive = false
         countdownSecondsRemaining = 30
-        lastSpikeAt = nil
+        crashEvaluator.reset()
     }
 
     func buildShareLocationMessage(coord: CLLocationCoordinate2D?, emergency: Bool = false) -> String {
@@ -108,7 +134,8 @@ final class SafetyService: ObservableObject {
 
     func whatsAppShareURL(coord: CLLocationCoordinate2D?, emergency: Bool = false) -> URL? {
         let message = buildShareLocationMessage(coord: coord, emergency: emergency)
-        let encoded = message.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
+        let allowed = CharacterSet.urlQueryAllowed.subtracting(CharacterSet(charactersIn: "&=?+#"))
+        let encoded = message.addingPercentEncoding(withAllowedCharacters: allowed) ?? ""
         let digits = emergencyContactPhone.filter { $0.isNumber }
         if !digits.isEmpty {
             return URL(string: "https://wa.me/\(digits)?text=\(encoded)")

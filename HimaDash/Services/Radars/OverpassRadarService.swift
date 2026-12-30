@@ -69,7 +69,8 @@ actor OverpassRadarService {
             request.timeoutInterval = 28
             request.setValue("application/x-www-form-urlencoded; charset=utf-8", forHTTPHeaderField: "Content-Type")
             request.setValue("HimaDash-iOS/1.0 (Himalayan 450 companion)", forHTTPHeaderField: "User-Agent")
-            let encodedQuery = query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? query
+            let formAllowed = CharacterSet.urlQueryAllowed.subtracting(CharacterSet(charactersIn: "+&=?#"))
+            let encodedQuery = query.addingPercentEncoding(withAllowedCharacters: formAllowed) ?? query
             request.httpBody = "data=\(encodedQuery)".data(using: .utf8)
 
             do {

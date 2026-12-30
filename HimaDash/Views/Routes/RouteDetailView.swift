@@ -253,6 +253,7 @@ struct RouteDetailView: View {
                     ToolbarItem(placement: .confirmationAction) {
                         Button("Listo") {
                             try? modelContext.save()
+                            exportedGPXURL = try? GPXService.writeTemporaryGPXFile(for: route)
                             showEditSheet = false
                         }
                         .foregroundStyle(HimaTheme.amber)
@@ -272,17 +273,19 @@ struct RouteDetailView: View {
         var cumDistMeters = 0.0
         var built: [RouteSample] = []
         let strideStep = max(1, decoded.count / 90)
-        for i in stride(from: 0, to: decoded.count, by: strideStep) {
+        for i in 0..<decoded.count {
             if i > 0 {
-                let prev = decoded[max(0, i - strideStep)]
+                let prev = decoded[i - 1]
                 cumDistMeters += GeoMath.haversineDistance(lat1: prev.lat, lon1: prev.lon, lat2: decoded[i].lat, lon2: decoded[i].lon)
             }
-            built.append(RouteSample(
-                id: i,
-                distanceKm: cumDistMeters / 1000.0,
-                speedKmh: decoded[i].speedKmh,
-                altitudeM: decoded[i].altitude
-            ))
+            if i % strideStep == 0 || i == decoded.count - 1 {
+                built.append(RouteSample(
+                    id: i,
+                    distanceKm: cumDistMeters / 1000.0,
+                    speedKmh: decoded[i].speedKmh,
+                    altitudeM: decoded[i].altitude
+                ))
+            }
         }
         samples = built
         exportedGPXURL = try? GPXService.writeTemporaryGPXFile(for: route)

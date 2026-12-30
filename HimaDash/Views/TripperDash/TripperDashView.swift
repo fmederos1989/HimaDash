@@ -2,11 +2,18 @@ import SwiftUI
 
 struct TripperDashView: View {
     @EnvironmentObject private var appState: AppState
+
+    var body: some View {
+        TripperDashContentView(mgr: appState.tripperManager)
+    }
+}
+
+private struct TripperDashContentView: View {
+    @EnvironmentObject private var appState: AppState
+    @ObservedObject var mgr: TripperDashManager
     @State private var showProtocolSettings = false
     @State private var ssidDraft = ""
     @State private var isDetectingSSID = false
-
-    private var mgr: TripperDashManager { appState.tripperManager }
 
     var body: some View {
         NavigationStack {
@@ -70,20 +77,23 @@ struct TripperDashView: View {
                                             .background(Color.black)
                                         }
 
-                                        // Continuous upper-semicircle speed rim arc (Green = OK, Red = Overspeed)
-                                        Circle()
-                                            .stroke(
-                                                isOverspeeding ? HimaTheme.alertRed : HimaTheme.safeGreen,
-                                                lineWidth: isOverspeeding ? 7 : 4.5
-                                            )
-                                            .frame(width: 280, height: 280)
-                                            .shadow(
-                                                color: (isOverspeeding ? HimaTheme.alertRed : HimaTheme.safeGreen).opacity(0.8),
-                                                radius: isOverspeeding ? 6 : 3
-                                            )
-                                            .frame(width: 284, height: 154, alignment: .top)
-                                            .clipped()
-                                            .allowsHitTesting(false)
+                                        // Upper-semicircle speed rim arc ONLY when a radar alert is nearby
+                                        if let alert = appState.radarEngine.activeAlert {
+                                            let isOver = alert.isOverspeeding
+                                            Circle()
+                                                .stroke(
+                                                    isOver ? HimaTheme.alertRed : HimaTheme.safeGreen,
+                                                    lineWidth: isOver ? 7 : 4.5
+                                                )
+                                                .frame(width: 280, height: 280)
+                                                .shadow(
+                                                    color: (isOver ? HimaTheme.alertRed : HimaTheme.safeGreen).opacity(0.8),
+                                                    radius: isOver ? 6 : 3
+                                                )
+                                                .frame(width: 284, height: 154, alignment: .top)
+                                                .clipped()
+                                                .allowsHitTesting(false)
+                                        }
                                     }
                                     .frame(width: 284, height: 154)
 
@@ -161,9 +171,9 @@ struct TripperDashView: View {
                             }
 
                             VStack(spacing: 8) {
-                                joystickButton(icon: "chevron.up", label: "Zoom +", event: .up)
+                                joystickButton(icon: "xmark.circle", label: "Cancelar", event: .up)
                                 HStack(spacing: 14) {
-                                    joystickButton(icon: "chevron.left", label: "Modo", event: .left)
+                                    joystickButton(icon: "minus.magnifyingglass", label: "Zoom −", event: .left)
                                     Button {
                                         appState.tripperManager.handleJoystickEvent(.click)
                                     } label: {
@@ -178,9 +188,9 @@ struct TripperDashView: View {
                                         .background(HimaTheme.amber)
                                         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
                                     }
-                                    joystickButton(icon: "chevron.right", label: "Modo", event: .right)
+                                    joystickButton(icon: "plus.magnifyingglass", label: "Zoom +", event: .right)
                                 }
-                                joystickButton(icon: "chevron.down", label: "Zoom −", event: .down)
+                                joystickButton(icon: "square.grid.2x2.fill", label: "Modo", event: .down)
                             }
                         }
                         .padding(14)
@@ -375,10 +385,6 @@ struct TripperDashView: View {
         .himaCard(cornerRadius: 14)
     }
 
-    private var isOverspeeding: Bool {
-        appState.isOverspeedingNow
-    }
-
     private var simulatedGearAndRPM: (gear: String, rpmFraction: Double) {
         let s = appState.locationEngine.speedKmh
         if s < 2 { return ("N", 0.16) }
@@ -483,7 +489,7 @@ struct TripperDashView: View {
             .clipShape(Capsule())
 
             // Row 4: Odometer
-            Text("ODO 4,218 km")
+            Text("ODO \(Int(appState.motorcycleOdometerKm.rounded()).formatted()) km")
                 .font(.system(size: 7.5, weight: .bold, design: .monospaced))
                 .foregroundStyle(HimaTheme.textSecondary)
         }

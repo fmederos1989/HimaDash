@@ -1,4 +1,5 @@
 import Foundation
+import Combine
 import SwiftData
 import CoreLocation
 import UIKit
@@ -23,8 +24,13 @@ final class AppState: ObservableObject {
     @Published var isPreparingOffline: Bool = false
     @Published var offlinePrepStatus: String?
     @Published var toastMessage: String?
-    @Published var lastMapSnapshot: UIImage?
-    @Published var motorcycleOdometerKm: Double = UserDefaults.standard.double(forKey: "com.himadash.motoOdometerKm") > 0 ? UserDefaults.standard.double(forKey: "com.himadash.motoOdometerKm") : 4218.0 {
+    var lastMapSnapshot: UIImage?
+    @Published var motorcycleOdometerKm: Double = {
+        if UserDefaults.standard.object(forKey: "com.himadash.motoOdometerKm") != nil {
+            return max(0, UserDefaults.standard.double(forKey: "com.himadash.motoOdometerKm"))
+        }
+        return 4218.0
+    }() {
         didSet {
             UserDefaults.standard.set(motorcycleOdometerKm, forKey: "com.himadash.motoOdometerKm")
         }
@@ -33,14 +39,84 @@ final class AppState: ObservableObject {
     private var cachedCameras: [SpeedCamera] = []
     private var modelContext: ModelContext?
     private var isWired = false
+    private var isSceneActive: Bool = true
+    private var lifecycleObservers: [NSObjectProtocol] = []
+    private var cancellables = Set<AnyCancellable>()
+
+    init() {
+        let forward: () -> Void = { [weak self] in
+            self?.objectWillChange.send()
+        }
+        locationEngine.objectWillChange.sink { _ in forward() }.store(in: &cancellables)
+        voiceService.objectWillChange.sink { _ in forward() }.store(in: &cancellables)
+        radarEngine.objectWillChange.sink { _ in forward() }.store(in: &cancellables)
+        recorder.objectWillChange.sink { _ in forward() }.store(in: &cancellables)
+        navigationEngine.objectWillChange.sink { _ in forward() }.store(in: &cancellables)
+        roadSpeedService.objectWillChange.sink { _ in forward() }.store(in: &cancellables)
+        weatherService.objectWillChange.sink { _ in forward() }.store(in: &cancellables)
+        safetyService.objectWillChange.sink { _ in forward() }.store(in: &cancellables)
+        musicService.objectWillChange.sink { _ in forward() }.store(in: &cancellables)
+
+        // Forward ONLY non-frame tripperManager properties so video/preview ticks never stall map gestures.
+        tripperManager.$connectionState.dropFirst().sink { _ in forward() }.store(in: &cancellables)
+        tripperManager.$displayMode.dropFirst().sink { _ in forward() }.store(in: &cancellables)
+        tripperManager.$mapZoomSpanLevel.dropFirst().sink { _ in forward() }.store(in: &cancellables)
+        tripperManager.$isWiFiAvailable.dropFirst().sink { _ in forward() }.store(in: &cancellables)
+        tripperManager.$isBackgroundKeepAliveActive.dropFirst().sink { _ in forward() }.store(in: &cancellables)
+        tripperManager.$actualFPS.dropFirst().sink { _ in forward() }.store(in: &cancellables)
+        tripperManager.$config.dropFirst().sink { _ in forward() }.store(in: &cancellables)
+    }
+
+    func syncIdleTimer(isActive: Bool? = nil) {
+        if let isActive {
+            isSceneActive = isActive
+        }
+        let appIsActive = isSceneActive && UIApplication.shared.applicationState != .background
+        let shouldKeepAwake = tripperManager.config.keepScreenAwake && appIsActive
+        if shouldKeepAwake {
+            // Toggle false -> true so UIKit reliably refreshes the idle-timer assertion
+            // after cold launch, manual unlock, or returning from another app.
+            UIApplication.shared.isIdleTimerDisabled = false
+            UIApplication.shared.isIdleTimerDisabled = true
+        } else {
+            UIApplication.shared.isIdleTimerDisabled = false
+        }
+    }
 
     func configure(modelContext: ModelContext) {
         self.modelContext = modelContext
         recorder.attach(modelContext: modelContext)
         refreshCameraCache()
 
-        guard !isWired else { return }
+        guard !isWired else {
+            syncIdleTimer()
+            return
+        }
         isWired = true
+
+        tripperManager.onConfigUpdated = { [weak self] in
+            self?.syncIdleTimer()
+        }
+        let didBecomeActive = NotificationCenter.default.addObserver(
+            forName: UIApplication.didBecomeActiveNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.syncIdleTimer(isActive: true)
+            }
+        }
+        let didEnterBackground = NotificationCenter.default.addObserver(
+            forName: UIApplication.didEnterBackgroundNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.syncIdleTimer(isActive: false)
+            }
+        }
+        lifecycleObservers = [didBecomeActive, didEnterBackground]
+        syncIdleTimer()
 
         radarEngine.attach(voiceService: voiceService)
         navigationEngine.attach(voiceService: voiceService)
@@ -62,22 +138,16 @@ final class AppState: ObservableObject {
                 location: location,
                 speedKmh: self.locationEngine.speedKmh,
                 courseDegrees: self.locationEngine.courseDegrees,
-                cameras: self.cachedCameras
+                cameras: self.cachedCameras,
+                routeCoordinates: self.navigationEngine.activeRouteCoordinates
             )
             self.navigationEngine.updateProgress(
                 location: location,
                 cameras: self.cachedCameras,
                 radarEngine: self.radarEngine
             )
-            // Keep background CPU tile map synced with active route/GPX & cameras
-            if self.navigationEngine.isFollowingGPXTrack {
-                self.tripperManager.tileMapRenderer.activeRouteCoordinates = self.navigationEngine.activeGPXCoordinates
-            } else if let route = self.navigationEngine.activeRoute {
-                let count = route.polyline.pointCount
-                var coords = Array(repeating: kCLLocationCoordinate2DInvalid, count: count)
-                route.polyline.getCoordinates(&coords, range: NSRange(location: 0, length: count))
-                self.tripperManager.tileMapRenderer.activeRouteCoordinates = coords
-            }
+            // Keep background CPU tile map synced with cached active route/GPX coordinates
+            self.tripperManager.tileMapRenderer.activeRouteCoordinates = self.navigationEngine.activeRouteCoordinates
             Task {
                 await self.weatherService.refreshCurrent(at: location.coordinate)
             }
@@ -125,6 +195,16 @@ final class AppState: ObservableObject {
             guard let self else { return }
             self.selectedTab = 0
             self.showQuickReportSheet = true
+        }
+
+        tripperManager.onCancelNavigationRequested = { [weak self] in
+            guard let self else { return }
+            if self.navigationEngine.isNavigating || self.locationEngine.isSimulating {
+                self.navigationEngine.stopNavigation()
+                self.locationEngine.stopSimulation()
+                self.voiceService.speak("Recorrido cancelado.", force: true)
+                self.showToast("Recorrido cancelado desde el manillar")
+            }
         }
 
         // Request location updates on startup
@@ -184,8 +264,11 @@ final class AppState: ObservableObject {
 
     func addUserReport(kind: CameraKind, speedLimitKmh: Int?, notes: String) {
         guard let modelContext else { return }
-        let coord = locationEngine.currentLocation?.coordinate ?? CLLocationCoordinate2D(latitude: -34.9011, longitude: -56.1645)
-        let dir = locationEngine.speedKmh > 10 ? locationEngine.courseDegrees : nil
+        guard let coord = locationEngine.currentLocation?.coordinate else {
+            showToast("Esperando señal GPS para guardar alerta")
+            return
+        }
+        let dir = locationEngine.speedKmh >= 5 ? locationEngine.courseDegrees : nil
         let name = speedLimitKmh.map { "\(kind.displayName) \($0) km/h" } ?? kind.displayName
 
         let cam = SpeedCamera(

@@ -55,11 +55,12 @@ struct TripperDashConfig: Codable, Equatable {
     var skipRSAHandshake: Bool = false
     var deviceHostname: String = "HimaDash"
     var autoConnect: Bool = false
-    var keepScreenAwake: Bool = false
+    var keepScreenAwake: Bool = true
     var keepAliveWhenLocked: Bool = true
-    var hideNativeManeuverBubble: Bool = true
+    var hideNativeManeuverBubble: Bool = false
 
     private static let storageKey = "com.himadash.tripperDashConfig.v2"
+    private static let keepAwakeDefaultMigrationKey = "com.himadash.migratedKeepScreenAwakeDefault.v1"
 
     init() {}
 
@@ -78,15 +79,21 @@ struct TripperDashConfig: Codable, Equatable {
         skipRSAHandshake = try c.decodeIfPresent(Bool.self, forKey: .skipRSAHandshake) ?? false
         deviceHostname = try c.decodeIfPresent(String.self, forKey: .deviceHostname) ?? "HimaDash"
         autoConnect = try c.decodeIfPresent(Bool.self, forKey: .autoConnect) ?? false
-        keepScreenAwake = try c.decodeIfPresent(Bool.self, forKey: .keepScreenAwake) ?? false
+        keepScreenAwake = try c.decodeIfPresent(Bool.self, forKey: .keepScreenAwake) ?? true
         keepAliveWhenLocked = try c.decodeIfPresent(Bool.self, forKey: .keepAliveWhenLocked) ?? true
-        hideNativeManeuverBubble = try c.decodeIfPresent(Bool.self, forKey: .hideNativeManeuverBubble) ?? true
+        hideNativeManeuverBubble = try c.decodeIfPresent(Bool.self, forKey: .hideNativeManeuverBubble) ?? false
     }
 
     static func load() -> TripperDashConfig {
         guard let data = UserDefaults.standard.data(forKey: storageKey),
-              let decoded = try? JSONDecoder().decode(TripperDashConfig.self, from: data) else {
+              var decoded = try? JSONDecoder().decode(TripperDashConfig.self, from: data) else {
+            UserDefaults.standard.set(true, forKey: keepAwakeDefaultMigrationKey)
             return TripperDashConfig()
+        }
+        if !UserDefaults.standard.bool(forKey: keepAwakeDefaultMigrationKey) {
+            decoded.keepScreenAwake = true
+            decoded.save()
+            UserDefaults.standard.set(true, forKey: keepAwakeDefaultMigrationKey)
         }
         return decoded
     }

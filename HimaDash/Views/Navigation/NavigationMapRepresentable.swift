@@ -20,7 +20,7 @@ final class RadarAnnotation: NSObject, MKAnnotation {
     }
 }
 
-final class SimRiderAnnotation: NSObject, MKAnnotation {
+final class RiderAnnotation: NSObject, MKAnnotation {
     dynamic var coordinate: CLLocationCoordinate2D
     var headingDegrees: Double
 
@@ -42,9 +42,11 @@ final class NavPolyline: MKPolyline {
 struct NavigationMapRepresentable: UIViewRepresentable {
     let userLocation: CLLocation?
     let courseDegrees: Double
+    let speedKmh: Double
     let isSimulating: Bool
     let isNavigating: Bool
     let activeRoute: MKRoute?
+    let routeGeneration: Int
     var gpxCoordinates: [CLLocationCoordinate2D] = []
     let alternateOptions: [RouteOption]
     let selectedOptionID: UUID?
@@ -54,6 +56,7 @@ struct NavigationMapRepresentable: UIViewRepresentable {
     let captureFPS: Int
     let captureSize: CGSize
     let recenterToken: Int
+    let onFollowModeChanged: (Bool) -> Void
     let onSnapshotCaptured: (UIImage?) -> Void
 
     func makeCoordinator() -> Coordinator {
@@ -65,12 +68,24 @@ struct NavigationMapRepresentable: UIViewRepresentable {
         map.delegate = context.coordinator
         map.overrideUserInterfaceStyle = .dark
         map.mapType = .mutedStandard
-        map.showsUserLocation = !isSimulating
+        map.showsUserLocation = false
         map.showsCompass = false
         map.showsTraffic = true
+        map.isScrollEnabled = true
+        map.isZoomEnabled = true
         map.isRotateEnabled = true
         map.isPitchEnabled = true
         map.pointOfInterestFilter = .includingAll
+
+        let pan = UIPanGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleUserMapGesture(_:)))
+        let pinch = UIPinchGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleUserMapGesture(_:)))
+        let rotate = UIRotationGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleUserMapGesture(_:)))
+        for gesture in [pan, pinch, rotate] {
+            gesture.cancelsTouchesInView = false
+            gesture.delaysTouchesBegan = false
+            gesture.delegate = context.coordinator
+            map.addGestureRecognizer(gesture)
+        }
 
         let initialCoord = userLocation?.coordinate ?? CLLocationCoordinate2D(latitude: -34.9011, longitude: -56.1645)
         let region = MKCoordinateRegion(center: initialCoord, latitudinalMeters: 1600, longitudinalMeters: 1600)
@@ -82,25 +97,25 @@ struct NavigationMapRepresentable: UIViewRepresentable {
 
     func updateUIView(_ map: MKMapView, context: Context) {
         context.coordinator.parent = self
-        map.showsUserLocation = !isSimulating
+        map.showsUserLocation = false
 
-        // Update simulated rider pin (always aligned to travel heading relative to map camera)
-        if isSimulating, let loc = userLocation {
-            if let existing = context.coordinator.simPin {
+        // Always display the golden rider arrow aligned to travel heading relative to map camera
+        if let loc = userLocation {
+            if let existing = context.coordinator.riderPin {
                 existing.coordinate = loc.coordinate
                 existing.headingDegrees = courseDegrees
             } else {
-                let pin = SimRiderAnnotation(coordinate: loc.coordinate, headingDegrees: courseDegrees)
-                context.coordinator.simPin = pin
+                let pin = RiderAnnotation(coordinate: loc.coordinate, headingDegrees: courseDegrees)
+                context.coordinator.riderPin = pin
                 map.addAnnotation(pin)
             }
-            if let pin = context.coordinator.simPin, let view = map.view(for: pin) {
+            if let pin = context.coordinator.riderPin, let view = map.view(for: pin) {
                 let angleDeg = courseDegrees - map.camera.heading
                 view.transform = CGAffineTransform(rotationAngle: CGFloat(GeoMath.degreesToRadians(angleDeg)))
             }
-        } else if let existing = context.coordinator.simPin {
+        } else if let existing = context.coordinator.riderPin {
             map.removeAnnotation(existing)
-            context.coordinator.simPin = nil
+            context.coordinator.riderPin = nil
         }
 
         // Update camera annotations only when count/IDs change
@@ -115,7 +130,7 @@ struct NavigationMapRepresentable: UIViewRepresentable {
         }
 
         // Update route + recording trail overlays
-        let routeKey = "\(activeRoute?.distance ?? 0)-\(selectedOptionID?.uuidString ?? "none")-\(alternateOptions.count)-\(liveTrail.count)"
+        let routeKey = "\(routeGeneration)-\(activeRoute?.distance ?? 0)-\(selectedOptionID?.uuidString ?? "none")-\(alternateOptions.count)-\(liveTrail.count)-\(gpxCoordinates.count)"
         if context.coordinator.lastOverlayKey != routeKey {
             context.coordinator.lastOverlayKey = routeKey
             map.removeOverlays(map.overlays)
@@ -161,16 +176,38 @@ struct NavigationMapRepresentable: UIViewRepresentable {
         // Restart snapshot timer only when captureFPS changes
         context.coordinator.ensureSnapshotFPS(captureFPS, for: map)
 
-        // Camera follow behavior
-        if context.coordinator.lastRecenterToken != recenterToken {
-            context.coordinator.lastRecenterToken = recenterToken
+        let useHeadingUp = isNavigating || isSimulating || speedKmh >= 8.0
+        let coord = context.coordinator
+        if alternateOptions.isEmpty {
+            coord.lastFittedOptionID = nil
+        }
+
+        // Smart camera follow behavior (never fights user drag/pinch/rotate)
+        if coord.lastRecenterToken != recenterToken {
+            coord.lastRecenterToken = recenterToken
+            coord.lastZoomSpanLevel = mapZoomSpanLevel
+            setFollowMode(true, coordinator: coord)
             if let loc = userLocation {
-                applyFollowCamera(on: map, center: loc.coordinate, heading: courseDegrees, pitched: isNavigating)
+                applyFollowCamera(on: map, center: loc.coordinate, heading: courseDegrees, pitched: isNavigating, useHeadingUp: useHeadingUp, coordinator: coord)
             }
-        } else if (isNavigating || isSimulating), let loc = userLocation {
-            applyFollowCamera(on: map, center: loc.coordinate, heading: courseDegrees, pitched: true)
-        } else if !isNavigating && !alternateOptions.isEmpty && context.coordinator.lastFittedOptionID != selectedOptionID {
-            context.coordinator.lastFittedOptionID = selectedOptionID
+        } else if !coord.lastIsNavigating && isNavigating {
+            coord.lastIsNavigating = true
+            coord.lastZoomSpanLevel = mapZoomSpanLevel
+            setFollowMode(true, coordinator: coord)
+            if let loc = userLocation {
+                applyFollowCamera(on: map, center: loc.coordinate, heading: courseDegrees, pitched: true, useHeadingUp: true, coordinator: coord)
+            }
+        } else if coord.lastZoomSpanLevel != mapZoomSpanLevel {
+            coord.lastZoomSpanLevel = mapZoomSpanLevel
+            if coord.isFollowingUser, let loc = userLocation {
+                applyFollowCamera(on: map, center: loc.coordinate, heading: courseDegrees, pitched: isNavigating, useHeadingUp: useHeadingUp, coordinator: coord)
+            } else if let cam = map.camera.copy() as? MKMapCamera {
+                cam.centerCoordinateDistance = zoomDistance(for: mapZoomSpanLevel)
+                map.setCamera(cam, animated: true)
+            }
+        } else if !isNavigating && !alternateOptions.isEmpty && coord.lastFittedOptionID != selectedOptionID {
+            coord.lastFittedOptionID = selectedOptionID
+            setFollowMode(false, coordinator: coord)
             if let route = alternateOptions.first(where: { $0.id == selectedOptionID })?.route ?? alternateOptions.first?.route {
                 map.setVisibleMapRect(
                     route.polyline.boundingMapRect,
@@ -178,25 +215,69 @@ struct NavigationMapRepresentable: UIViewRepresentable {
                     animated: true
                 )
             }
-        } else if !context.coordinator.didInitialCenter, let loc = userLocation {
-            context.coordinator.didInitialCenter = true
-            let region = MKCoordinateRegion(center: loc.coordinate, latitudinalMeters: 1600, longitudinalMeters: 1600)
-            map.setRegion(region, animated: true)
+        } else if !coord.didInitialCenter, let loc = userLocation {
+            coord.didInitialCenter = true
+            setFollowMode(true, coordinator: coord)
+            applyFollowCamera(on: map, center: loc.coordinate, heading: courseDegrees, pitched: isNavigating, useHeadingUp: useHeadingUp, coordinator: coord)
+        } else if coord.isFollowingUser && !coord.isUserInteracting, let loc = userLocation {
+            let movedMeters = coord.lastCameraCenter.map { GeoMath.haversineDistance($0, loc.coordinate) } ?? .infinity
+            let headingDiff = GeoMath.angularDifference(courseDegrees, coord.lastCameraHeading)
+            let navChanged = (coord.lastIsNavigating != isNavigating)
+            if movedMeters >= 2.0 || headingDiff >= 3.0 || navChanged {
+                applyFollowCamera(on: map, center: loc.coordinate, heading: courseDegrees, pitched: isNavigating, useHeadingUp: useHeadingUp, coordinator: coord)
+            }
+        }
+        coord.lastIsNavigating = isNavigating
+    }
+
+    private func setFollowMode(_ following: Bool, coordinator: Coordinator) {
+        guard coordinator.isFollowingUser != following else { return }
+        coordinator.isFollowingUser = following
+        DispatchQueue.main.async {
+            self.onFollowModeChanged(following)
         }
     }
 
-    private func applyFollowCamera(on map: MKMapView, center: CLLocationCoordinate2D, heading: Double, pitched: Bool) {
-        let distance: CLLocationDistance
-        switch mapZoomSpanLevel {
-        case 0: distance = 420
-        case 2: distance = 1800
-        default: distance = 850
+    private func zoomDistance(for level: Int) -> CLLocationDistance {
+        switch level {
+        case 0: return 320
+        case 2: return 1400
+        case 3: return 2800
+        default: return 700
         }
+    }
+
+    private func applyFollowCamera(
+        on map: MKMapView,
+        center: CLLocationCoordinate2D,
+        heading: Double,
+        pitched: Bool,
+        useHeadingUp: Bool,
+        coordinator: Coordinator
+    ) {
+        let distance = zoomDistance(for: mapZoomSpanLevel)
+        let target: CLLocationCoordinate2D
+        let pitch: CGFloat
+        let camHeading: CLLocationDirection
+
+        if useHeadingUp {
+            target = GeoMath.offsetCoordinate(from: center, distanceMeters: distance * 0.14, bearingDegrees: heading)
+            pitch = pitched ? 50 : 32
+            camHeading = heading
+        } else {
+            target = center
+            pitch = 0
+            camHeading = 0
+        }
+
+        coordinator.lastCameraCenter = center
+        coordinator.lastCameraHeading = heading
+
         let camera = MKMapCamera(
-            lookingAtCenter: center,
+            lookingAtCenter: target,
             fromDistance: distance,
-            pitch: pitched ? 52 : 0,
-            heading: pitched ? heading : 0
+            pitch: pitch,
+            heading: camHeading
         )
         map.setCamera(camera, animated: true)
     }
@@ -205,19 +286,55 @@ struct NavigationMapRepresentable: UIViewRepresentable {
         coordinator.stopSnapshotLoop()
     }
 
-    final class Coordinator: NSObject, MKMapViewDelegate {
+    final class Coordinator: NSObject, MKMapViewDelegate, UIGestureRecognizerDelegate {
         var parent: NavigationMapRepresentable
-        var simPin: SimRiderAnnotation?
+        var riderPin: RiderAnnotation?
         var lastCameraSignature = ""
         var lastOverlayKey = ""
         var lastRecenterToken = 0
         var lastFittedOptionID: UUID?
         var didInitialCenter = false
+        var isFollowingUser = true
+        var isUserInteracting = false
+        var lastZoomSpanLevel: Int
+        var lastIsNavigating = false
+        var lastCameraCenter: CLLocationCoordinate2D?
+        var lastCameraHeading: Double = -999
         private var snapshotTimer: Timer?
         private var currentCaptureFPS: Int = 0
 
         init(_ parent: NavigationMapRepresentable) {
             self.parent = parent
+            self.lastZoomSpanLevel = parent.mapZoomSpanLevel
+            self.lastRecenterToken = parent.recenterToken
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+            true
+        }
+
+        @objc func handleUserMapGesture(_ gesture: UIGestureRecognizer) {
+            switch gesture.state {
+            case .began, .changed:
+                isUserInteracting = true
+                if isFollowingUser {
+                    isFollowingUser = false
+                    DispatchQueue.main.async {
+                        self.parent.onFollowModeChanged(false)
+                    }
+                }
+            case .ended, .cancelled, .failed:
+                isUserInteracting = false
+            default:
+                break
+            }
+        }
+
+        func mapViewDidChangeVisibleRegion(_ mapView: MKMapView) {
+            if let pin = riderPin, let view = mapView.view(for: pin) {
+                let angleDeg = pin.headingDegrees - mapView.camera.heading
+                view.transform = CGAffineTransform(rotationAngle: CGFloat(GeoMath.degreesToRadians(angleDeg)))
+            }
         }
 
         func ensureSnapshotFPS(_ fps: Int, for map: MKMapView) {
@@ -244,10 +361,23 @@ struct NavigationMapRepresentable: UIViewRepresentable {
                     cropH = map.bounds.height
                     cropW = cropH * aspect
                 }
-                let cropOrigin = CGPoint(
+
+                var cropOrigin = CGPoint(
                     x: (map.bounds.width - cropW) * 0.5,
                     y: (map.bounds.height - cropH) * 0.5
                 )
+                if self.isFollowingUser, let loc = self.parent.userLocation {
+                    let riderPt = map.convert(loc.coordinate, toPointTo: map)
+                    if map.bounds.contains(riderPt) {
+                        let desiredX = riderPt.x - cropW * 0.5
+                        let desiredY = riderPt.y - cropH * 0.58
+                        cropOrigin = CGPoint(
+                            x: max(0, min(map.bounds.width - cropW, desiredX)),
+                            y: max(0, min(map.bounds.height - cropH, desiredY))
+                        )
+                    }
+                }
+
                 let format = UIGraphicsImageRendererFormat.default()
                 format.scale = 1.0
                 format.opaque = true
@@ -295,30 +425,32 @@ struct NavigationMapRepresentable: UIViewRepresentable {
         func mapView(_ mapView: MKMapView, viewFor annotation: MKAnnotation) -> MKAnnotationView? {
             if annotation is MKUserLocation { return nil }
 
-            if let sim = annotation as? SimRiderAnnotation {
-                let id = "SimRider"
+            if let rider = annotation as? RiderAnnotation {
+                let id = "RiderArrow"
                 let view = mapView.dequeueReusableAnnotationView(withIdentifier: id) ?? MKAnnotationView(annotation: annotation, reuseIdentifier: id)
-                let size = CGSize(width: 34, height: 34)
+                let size = CGSize(width: 38, height: 38)
                 let img = UIGraphicsImageRenderer(size: size).image { rctx in
                     let ctx = rctx.cgContext
-                    ctx.setFillColor(UIColor.black.withAlphaComponent(0.75).cgColor)
-                    ctx.fillEllipse(in: CGRect(x: 2, y: 2, width: 30, height: 30))
+                    ctx.setFillColor(UIColor.black.withAlphaComponent(0.80).cgColor)
+                    ctx.fillEllipse(in: CGRect(x: 2, y: 2, width: 34, height: 34))
                     ctx.setStrokeColor(HimaTheme.uiAmber.cgColor)
-                    ctx.setLineWidth(2.2)
-                    ctx.strokeEllipse(in: CGRect(x: 2, y: 2, width: 30, height: 30))
-                    // Golden chevron pointing strictly UP (0° north)
+                    ctx.setLineWidth(2.6)
+                    ctx.strokeEllipse(in: CGRect(x: 2, y: 2, width: 34, height: 34))
+                    // Bold golden chevron pointing strictly UP (0° north)
                     ctx.setFillColor(HimaTheme.uiAmber.cgColor)
-                    ctx.move(to: CGPoint(x: 17, y: 7))
-                    ctx.addLine(to: CGPoint(x: 25, y: 26))
-                    ctx.addLine(to: CGPoint(x: 17, y: 21))
-                    ctx.addLine(to: CGPoint(x: 9, y: 26))
+                    ctx.move(to: CGPoint(x: 19, y: 7))
+                    ctx.addLine(to: CGPoint(x: 28, y: 29))
+                    ctx.addLine(to: CGPoint(x: 19, y: 23))
+                    ctx.addLine(to: CGPoint(x: 10, y: 29))
                     ctx.closePath()
                     ctx.fillPath()
                 }
+                view.annotation = rider
                 view.image = img
                 view.canShowCallout = false
+                view.zPriority = .max
                 view.displayPriority = .required
-                let angleDeg = sim.headingDegrees - mapView.camera.heading
+                let angleDeg = rider.headingDegrees - mapView.camera.heading
                 view.transform = CGAffineTransform(rotationAngle: CGFloat(GeoMath.degreesToRadians(angleDeg)))
                 return view
             }

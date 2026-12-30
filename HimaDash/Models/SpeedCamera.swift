@@ -114,7 +114,7 @@ enum CameraSource: String, CaseIterable, Codable, Identifiable {
         case .importedGPX: return "GPX Importado"
         case .importedCSV: return "CSV Importado"
         case .userReport: return "Reporte Propio"
-        case .samplePack: return "Pack Demo AR"
+        case .samplePack: return "Pack Demo"
         }
     }
 }

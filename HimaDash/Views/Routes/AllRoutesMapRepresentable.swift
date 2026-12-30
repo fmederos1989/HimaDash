@@ -26,6 +26,7 @@ struct AllRoutesMapRepresentable: UIViewRepresentable {
         map.showsUserLocation = true
 
         let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleTap(_:)))
+        tap.cancelsTouchesInView = false
         map.addGestureRecognizer(tap)
 
         // Default Uruguay region if no routes yet

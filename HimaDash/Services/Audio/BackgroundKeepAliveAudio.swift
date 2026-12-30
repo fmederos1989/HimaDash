@@ -20,7 +20,7 @@ final class BackgroundKeepAliveAudio: ObservableObject {
             try session.setCategory(
                 .playback,
                 mode: .default,
-                options: [.mixWithOthers, .duckOthers]
+                options: [.mixWithOthers]
             )
             try session.setActive(true, options: [])
         } catch {

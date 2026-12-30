@@ -6,7 +6,11 @@ import SwiftData
 final class RouteRecorderService: ObservableObject {
     @Published var isRecording: Bool = false
     @Published var isPaused: Bool = false
-    @Published var autoRecordEnabled: Bool = false
+    @Published var autoRecordEnabled: Bool = UserDefaults.standard.bool(forKey: "com.himadash.recorder.autoRecord") {
+        didSet {
+            UserDefaults.standard.set(autoRecordEnabled, forKey: "com.himadash.recorder.autoRecord")
+        }
+    }
 
     @Published var livePoints: [TrackPoint] = []
     @Published var distanceMeters: Double = 0
@@ -53,6 +57,16 @@ final class RouteRecorderService: ObservableObject {
         }
     }
 
+    private func resetMetrics() {
+        livePoints.removeAll()
+        distanceMeters = 0
+        movingDurationSeconds = 0
+        maxSpeedKmh = 0
+        elevationGainMeters = 0
+        lastAcceptedLocation = nil
+        lastAltitudeForGain = nil
+    }
+
     @discardableResult
     func finishAndSave(name: String? = nil, terrain: TerrainTag? = nil, notes: String = "") -> RideRoute? {
         guard isRecording else { return nil }
@@ -62,7 +76,7 @@ final class RouteRecorderService: ObservableObject {
         stoppedSinceAt = nil
 
         guard livePoints.count >= 2, distanceMeters >= 15 else {
-            livePoints.removeAll()
+            resetMetrics()
             return nil
         }
 
@@ -93,19 +107,16 @@ final class RouteRecorderService: ObservableObject {
         modelContext?.insert(route)
         try? modelContext?.save()
         lastSavedRouteName = finalName
-        livePoints.removeAll()
+        resetMetrics()
         return route
     }
 
     func discardRecording() {
         isRecording = false
         isPaused = false
-        livePoints.removeAll()
-        distanceMeters = 0
-        movingDurationSeconds = 0
-        maxSpeedKmh = 0
-        elevationGainMeters = 0
-        lastAcceptedLocation = nil
+        fastMovementStartedAt = nil
+        stoppedSinceAt = nil
+        resetMetrics()
     }
 
     func ingestLocation(_ location: CLLocation) {
@@ -146,7 +157,7 @@ final class RouteRecorderService: ObservableObject {
             }
         }
 
-        // Filter spike / redundant points
+        // Filter spike / redundant points / stationary GPS drift
         if let prev = lastAcceptedLocation {
             let deltaDist = location.distance(from: prev)
             let deltaTime = location.timestamp.timeIntervalSince(prev.timestamp)
@@ -154,6 +165,10 @@ final class RouteRecorderService: ObservableObject {
 
             let impliedKmh = (deltaDist / deltaTime) * 3.6
             if impliedKmh > 260.0 { return } // Ignore impossible GPS jump
+
+            if speedKmh < 2.0 && deltaDist < 10.0 {
+                return
+            }
 
             if deltaDist < 4.0 && deltaTime < 3.0 {
                 return
@@ -165,16 +180,18 @@ final class RouteRecorderService: ObservableObject {
             }
         }
 
-        if let prevAlt = lastAltitudeForGain {
-            let gain = location.altitude - prevAlt
-            if gain >= 3.0 && gain < 120.0 {
-                elevationGainMeters += gain
-                lastAltitudeForGain = location.altitude
-            } else if gain <= -3.0 {
+        if location.verticalAccuracy >= 0 && location.verticalAccuracy <= 30.0 {
+            if let prevAlt = lastAltitudeForGain {
+                let gain = location.altitude - prevAlt
+                if gain >= 3.0 && gain < 120.0 {
+                    elevationGainMeters += gain
+                    lastAltitudeForGain = location.altitude
+                } else if gain <= -3.0 {
+                    lastAltitudeForGain = location.altitude
+                }
+            } else {
                 lastAltitudeForGain = location.altitude
             }
-        } else {
-            lastAltitudeForGain = location.altitude
         }
 
         if speedKmh > maxSpeedKmh && speedKmh <= 250.0 {

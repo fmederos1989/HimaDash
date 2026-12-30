@@ -12,6 +12,7 @@ struct NavigationTabView: View {
     @State private var showSearchSheet = false
     @State private var showSaveFavoriteSheet = false
     @State private var recenterToken = 0
+    @State private var isMapFollowingUser = true
     @State private var showSaveRouteAlert = false
     @State private var pendingRouteName = ""
     @State private var pendingTerrain: TerrainTag = .ruta
@@ -22,9 +23,11 @@ struct NavigationTabView: View {
             NavigationMapRepresentable(
                 userLocation: appState.locationEngine.currentLocation,
                 courseDegrees: appState.locationEngine.courseDegrees,
+                speedKmh: appState.locationEngine.speedKmh,
                 isSimulating: appState.locationEngine.isSimulating,
                 isNavigating: appState.navigationEngine.isNavigating,
                 activeRoute: appState.navigationEngine.activeRoute,
+                routeGeneration: appState.navigationEngine.routeGeneration,
                 gpxCoordinates: appState.navigationEngine.activeGPXCoordinates,
                 alternateOptions: appState.navigationEngine.routeOptions,
                 selectedOptionID: appState.navigationEngine.selectedOptionID,
@@ -34,6 +37,9 @@ struct NavigationTabView: View {
                 captureFPS: appState.tripperManager.config.targetFPS,
                 captureSize: appState.tripperManager.config.resolutionPreset.pixelSize,
                 recenterToken: recenterToken,
+                onFollowModeChanged: { following in
+                    isMapFollowingUser = following
+                },
                 onSnapshotCaptured: { img in
                     appState.lastMapSnapshot = img
                 }
@@ -396,7 +402,23 @@ struct NavigationTabView: View {
             HStack(spacing: 8) {
                 Toggle("Evitar peajes", isOn: Binding(
                     get: { appState.navigationEngine.avoidTolls },
-                    set: { appState.navigationEngine.avoidTolls = $0 }
+                    set: { newValue in
+                        appState.navigationEngine.avoidTolls = newValue
+                        if let dest = appState.navigationEngine.destinationCoordinate {
+                            let name = appState.navigationEngine.destinationName
+                            let origin = appState.locationEngine.currentLocation?.coordinate
+                            let cams = appState.allCamerasSnapshot()
+                            Task {
+                                await appState.navigationEngine.calculateRoutes(
+                                    to: dest,
+                                    name: name,
+                                    from: origin,
+                                    cameras: cams,
+                                    radarEngine: appState.radarEngine
+                                )
+                            }
+                        }
+                    }
                 ))
                 .font(.caption.bold())
                 .tint(HimaTheme.amber)
@@ -536,11 +558,21 @@ struct NavigationTabView: View {
                     Button {
                         recenterToken += 1
                     } label: {
-                        Image(systemName: "scope")
-                            .font(.system(size: 20, weight: .bold))
-                            .foregroundStyle(HimaTheme.textPrimary)
-                            .frame(width: 52, height: 52)
-                            .himaCard(cornerRadius: 26)
+                        if isMapFollowingUser {
+                            Image(systemName: "scope")
+                                .font(.system(size: 20, weight: .bold))
+                                .foregroundStyle(HimaTheme.textPrimary)
+                                .frame(width: 52, height: 52)
+                                .himaCard(cornerRadius: 26)
+                        } else {
+                            Image(systemName: "location.north.fill")
+                                .font(.system(size: 20, weight: .bold))
+                                .foregroundStyle(.black)
+                                .frame(width: 52, height: 52)
+                                .background(HimaTheme.amber)
+                                .clipShape(Circle())
+                                .shadow(color: HimaTheme.amber.opacity(0.55), radius: 8, y: 3)
+                        }
                     }
 
                     // Record Ride button

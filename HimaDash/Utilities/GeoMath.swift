@@ -122,6 +122,91 @@ enum GeoMath {
         return minDist
     }
 
+    static func relativeForwardAndLateralMeters(
+        from origin: CLLocationCoordinate2D,
+        headingDegrees: Double,
+        to target: CLLocationCoordinate2D
+    ) -> (forward: Double, lateral: Double) {
+        let refLatRad = degreesToRadians((origin.latitude + target.latitude) * 0.5)
+        let dx = degreesToRadians(target.longitude - origin.longitude) * cos(refLatRad) * earthRadiusMeters
+        let dy = degreesToRadians(target.latitude - origin.latitude) * earthRadiusMeters
+        let hRad = degreesToRadians(headingDegrees)
+        let forward = dx * sin(hRad) + dy * cos(hRad)
+        let lateral = abs(dx * cos(hRad) - dy * sin(hRad))
+        return (forward, lateral)
+    }
+
+    static func offsetCoordinate(
+        from origin: CLLocationCoordinate2D,
+        distanceMeters: Double,
+        bearingDegrees: Double
+    ) -> CLLocationCoordinate2D {
+        let hRad = degreesToRadians(bearingDegrees)
+        let dLat = radiansToDegrees((distanceMeters * cos(hRad)) / earthRadiusMeters)
+        let cosLat = max(0.01, cos(degreesToRadians(origin.latitude)))
+        let dLon = radiansToDegrees((distanceMeters * sin(hRad)) / (earthRadiusMeters * cosLat))
+        return CLLocationCoordinate2D(latitude: origin.latitude + dLat, longitude: origin.longitude + dLon)
+    }
+
+    static func remainingDistanceAlongPolyline(
+        from point: CLLocationCoordinate2D,
+        polyline: [CLLocationCoordinate2D]
+    ) -> (closestDistanceMeters: Double, remainingMeters: Double, closestSegmentIndex: Int) {
+        guard !polyline.isEmpty else { return (.infinity, 0, 0) }
+        if polyline.count == 1 {
+            return (haversineDistance(point, polyline[0]), 0, 0)
+        }
+
+        let segCount = polyline.count - 1
+        var segLengths = Array(repeating: 0.0, count: segCount)
+        for i in 0..<segCount {
+            segLengths[i] = haversineDistance(polyline[i], polyline[i + 1])
+        }
+
+        var suffixLengths = Array(repeating: 0.0, count: segCount + 1)
+        for i in stride(from: segCount - 1, through: 0, by: -1) {
+            suffixLengths[i] = suffixLengths[i + 1] + segLengths[i]
+        }
+
+        var bestDist = Double.infinity
+        var bestRemaining = 0.0
+        var bestSegIndex = 0
+
+        for i in 0..<segCount {
+            let a = polyline[i]
+            let b = polyline[i + 1]
+            let refLatRad = degreesToRadians((a.latitude + b.latitude) * 0.5)
+            let cosLat = cos(refLatRad)
+
+            let px = degreesToRadians(point.longitude - a.longitude) * cosLat * earthRadiusMeters
+            let py = degreesToRadians(point.latitude - a.latitude) * earthRadiusMeters
+
+            let bx = degreesToRadians(b.longitude - a.longitude) * cosLat * earthRadiusMeters
+            let by = degreesToRadians(b.latitude - a.latitude) * earthRadiusMeters
+
+            let segLenSq = bx * bx + by * by
+            let t: Double
+            let d: Double
+            if segLenSq < 1e-6 {
+                t = 0.0
+                d = hypot(px, py)
+            } else {
+                t = max(0.0, min(1.0, (px * bx + py * by) / segLenSq))
+                let projX = t * bx
+                let projY = t * by
+                d = hypot(px - projX, py - projY)
+            }
+
+            if d < bestDist {
+                bestDist = d
+                bestSegIndex = i
+                bestRemaining = (1.0 - t) * segLengths[i] + suffixLengths[i + 1]
+            }
+        }
+
+        return (bestDist, bestRemaining, bestSegIndex)
+    }
+
     /// Iterative Douglas-Peucker polyline simplification (tolerance in meters).
     static func douglasPeuckerSimplify(_ points: [CoordinatePoint], toleranceMeters: Double) -> [CoordinatePoint] {
         guard points.count > 2, toleranceMeters > 0 else { return points }

@@ -227,6 +227,7 @@ struct NavigationDisplayState: Sendable {
     var activeRadarAlert: ActiveRadarAlert? = nil
     var nearestRadarDistanceMeters: Double? = nil
     var displayMode: DashDisplayMode = .map3D
-    var mapZoomSpanLevel: Int = 1 // 0 close, 1 medium, 2 wide
+    var mapZoomSpanLevel: Int = 1 // 0 close, 1 medium, 2 wide, 3 extra-wide
     var suppressLocalTurnCard: Bool = false
+    var mapSnapshotIncludesRider: Bool = false
 }

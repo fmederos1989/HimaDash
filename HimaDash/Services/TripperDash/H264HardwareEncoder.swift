@@ -119,6 +119,7 @@ final class H264HardwareEncoder {
                     sourceFrameRefcon: nil,
                     infoFlagsOut: nil
                 )
+                frameCounter = 1
             }
         }
     }
