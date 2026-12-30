@@ -113,7 +113,7 @@ final class RouteRecorderService: ObservableObject {
 
     func saveCheckpointNow() {
         guard isRecording, livePoints.count >= 2 else { return }
-        let peaks = peakTelemetryProvider?() ?? (0, 0, 1.0)
+        let peaks: (maxLeftLean: Double, maxRightLean: Double, maxGForce: Double) = peakTelemetryProvider?() ?? (maxLeftLean: 0, maxRightLean: 0, maxGForce: 1.0)
         let checkpoint = ActiveRideCheckpoint(
             startedAt: recordingStartedAt,
             savedAt: Date(),
@@ -132,7 +132,7 @@ final class RouteRecorderService: ObservableObject {
         guard let data = try? encoder.encode(checkpoint) else { return }
         let parentDir = checkpointURL.deletingLastPathComponent()
         try? FileManager.default.createDirectory(at: parentDir, withIntermediateDirectories: true)
-        try? data.write(to: checkpointURL, options: .atomic)
+        try? data.write(to: checkpointURL, options: Data.WritingOptions.atomic)
         pointsSinceCheckpoint = 0
         lastCheckpointAt = Date()
     }
@@ -261,7 +261,7 @@ final class RouteRecorderService: ObservableObject {
             finalName = "Rodada \(datePart)"
         }
 
-        let peaks = peakTelemetryProvider?() ?? (0, 0, 1.0)
+        let peaks: (maxLeftLean: Double, maxRightLean: Double, maxGForce: Double) = peakTelemetryProvider?() ?? (maxLeftLean: 0, maxRightLean: 0, maxGForce: 1.0)
         let route = RideRoute.build(
             name: finalName,
             notes: notes,
