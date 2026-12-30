@@ -647,10 +647,23 @@ struct NavigationMapRepresentable: UIViewRepresentable {
                 return view
             }
 
+            if let cluster = annotation as? MKClusterAnnotation {
+                let id = "RadarCluster"
+                let view = (mapView.dequeueReusableAnnotationView(withIdentifier: id) as? MKMarkerAnnotationView) ?? MKMarkerAnnotationView(annotation: annotation, reuseIdentifier: id)
+                view.annotation = cluster
+                view.markerTintColor = HimaTheme.uiAlertRed
+                view.glyphText = "\(cluster.memberAnnotations.count)"
+                view.glyphImage = nil
+                view.displayPriority = .defaultHigh
+                view.canShowCallout = true
+                return view
+            }
+
             if let radar = annotation as? RadarAnnotation {
                 let id = "RadarPin"
                 let view = (mapView.dequeueReusableAnnotationView(withIdentifier: id) as? MKMarkerAnnotationView) ?? MKMarkerAnnotationView(annotation: annotation, reuseIdentifier: id)
                 view.annotation = radar
+                view.clusteringIdentifier = "HimaRadarCluster"
                 view.markerTintColor = radar.kind.uiColor
                 view.glyphImage = UIImage(systemName: radar.kind.systemImage)
                 view.glyphText = nil

@@ -101,6 +101,7 @@ enum CameraKind: String, CaseIterable, Codable, Identifiable {
 
 enum CameraSource: String, CaseIterable, Codable, Identifiable {
     case osm
+    case officialUY
     case importedGPX
     case importedCSV
     case userReport
@@ -111,10 +112,11 @@ enum CameraSource: String, CaseIterable, Codable, Identifiable {
     var displayName: String {
         switch self {
         case .osm: return "OpenStreetMap"
+        case .officialUY: return "Oficial UY"
         case .importedGPX: return "GPX Importado"
         case .importedCSV: return "CSV Importado"
         case .userReport: return "Reporte Propio"
-        case .samplePack: return "Pack Demo"
+        case .samplePack: return "Pack Uruguay"
         }
     }
 }

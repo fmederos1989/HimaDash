@@ -243,4 +243,137 @@ final class NewFeaturesTests: XCTestCase {
         XCTAssertEqual(MapDisplayTheme.daySun.next, .auto)
         XCTAssertEqual(MapDisplayTheme.auto.next, .dark)
     }
+
+    func testMTOPGeoJSONParsing() throws {
+        let json = """
+        {
+          "type": "FeatureCollection",
+          "features": [
+            {
+              "type": "Feature",
+              "id": "radares_rutas.1",
+              "geometry": { "type": "Point", "coordinates": [-56.2527, -34.8641] },
+              "properties": { "ruta": 0, "progresiva": "5K845", "gestion": "MTOP", "descrip": "Santin Carlos Rossi" }
+            },
+            {
+              "type": "Feature",
+              "id": "radares_rutas.111",
+              "geometry": { "type": "Point", "coordinates": [-56.0005, -34.8263] },
+              "properties": { "ruta": "200", "progresiva": "22K079/21K826", "gestion": "MTOP", "descrip": "Almenara" }
+            },
+            {
+              "type": "Feature",
+              "id": "radares_rutas.bad",
+              "geometry": { "type": "Point", "coordinates": [-58.45, -34.60] },
+              "properties": { "ruta": 9, "progresiva": "10K000", "gestion": "MTOP", "descrip": "Fuera" }
+            },
+            {
+              "type": "Feature",
+              "id": "radares_rutas.15",
+              "geometry": { "type": "Point", "coordinates": [-54.3146, -34.4923] },
+              "properties": { "ruta": 15, "progresiva": "27K482", "gestion": "MTOP", "descrip": "Rocha S" }
+            },
+            {
+              "type": "Feature",
+              "id": "radares_rutas.invalid",
+              "geometry": { "type": "Point", "coordinates": [0, 0] },
+              "properties": { "ruta": 1, "progresiva": "1K000", "gestion": "MTOP", "descrip": "Invalido" }
+            }
+          ]
+        }
+        """
+        let data = try XCTUnwrap(json.data(using: .utf8))
+        let parsed = try UruguayOfficialRadarService.parseMTOPGeoJSON(data)
+        // Note: parseMTOPGeoJSON uses Uruguay bbox -35.2...-29.9, -58.6...-53.0 (invalid 0,0 skipped)
+        XCTAssertEqual(parsed.count, 4)
+        XCTAssertEqual(parsed[0].externalID, "mtop-radares_rutas.1")
+        XCTAssertTrue(parsed[0].name.hasPrefix("Accesos MVD km 5.8"))
+        XCTAssertEqual(parsed[0].source, .officialUY)
+        XCTAssertTrue(parsed[1].name.hasPrefix("Ruta IB km 22.1"))
+        XCTAssertEqual(parsed[1].latitude, -34.8263, accuracy: 0.0001)
+        XCTAssertEqual(parsed[1].longitude, -56.0005, accuracy: 0.0001)
+        XCTAssertTrue(parsed[3].name.hasPrefix("Ruta 15 km 27.5"))
+    }
+
+    func testMontevideoKMLParsing() throws {
+        let kml = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <kml xmlns="http://www.opengis.net/kml/2.2">
+          <Document>
+            <Placemark>
+              <name>Av. Italia y Mataojo</name>
+              <description><![CDATA[<b>Máx. 75 km/h</b>]]></description>
+              <Point><coordinates>-56.10740,-34.88910,0</coordinates></Point>
+            </Placemark>
+            <Placemark>
+              <name>Bv. Artigas y Rivera</name>
+              <description>Control luz roja y velocidad 45 km/h</description>
+              <Point><coordinates>-56.16520,-34.90160,0</coordinates></Point>
+            </Placemark>
+            <Placemark>
+              <name>Tramo portátil Rambla</name>
+              <LineString><coordinates>-56.16,-34.91,0 -56.15,-34.92,0</coordinates></LineString>
+            </Placemark>
+          </Document>
+        </kml>
+        """
+        let data = try XCTUnwrap(kml.data(using: .utf8))
+        let parsed = UruguayOfficialRadarService.parseMontevideoKML(data)
+        XCTAssertEqual(parsed.count, 2)
+        XCTAssertEqual(parsed[0].kind, .fixedRadar)
+        XCTAssertEqual(parsed[0].speedLimitKmh, 75)
+        XCTAssertEqual(parsed[0].source, .officialUY)
+        XCTAssertEqual(parsed[1].kind, .redLightCamera)
+        XCTAssertEqual(parsed[1].speedLimitKmh, 45)
+    }
+
+    func testOverpassUruguayBoundaryCheck() {
+        XCTAssertTrue(OverpassRadarService.isInsideUruguay(lat: -34.9011, lon: -56.1645)) // Montevideo
+        XCTAssertTrue(OverpassRadarService.isInsideUruguay(lat: -34.4626, lon: -57.8400)) // Colonia
+        XCTAssertTrue(OverpassRadarService.isInsideUruguay(lat: -30.4000, lon: -56.4667)) // Artigas
+        XCTAssertTrue(OverpassRadarService.isInsideUruguay(lat: -34.9600, lon: -54.9400)) // Punta del Este
+        XCTAssertTrue(OverpassRadarService.isInsideUruguay(lat: -33.6900, lon: -53.4600)) // Chuy
+        XCTAssertFalse(OverpassRadarService.isInsideUruguay(lat: -34.5420, lon: -58.4489)) // Buenos Aires
+        XCTAssertFalse(OverpassRadarService.isInsideUruguay(lat: -34.4870, lon: -58.4857)) // Olivos AR
+    }
+
+    func testGPXDirectionExtractionAndCrossSourceDuplicateMerge() {
+        XCTAssertEqual(GPXService.extractDirection(from: "OSM • dir:255"), 255)
+        XCTAssertEqual(GPXService.extractDirection(from: "Control rumbo=90 este"), 90)
+        XCTAssertNil(GPXService.extractDirection(from: "Sin dato de rumbo"))
+
+        let existing = SpeedCamera(
+            name: "Radar Fijo (OSM)",
+            kind: .fixedRadar,
+            source: .osm,
+            latitude: -34.8920,
+            longitude: -56.1229,
+            speedLimitKmh: nil,
+            directionDegrees: 265
+        )
+        let match = GPXService.findDuplicate(
+            lat: -34.89205,
+            lon: -56.12295,
+            externalID: "im-mvd-test",
+            existing: [existing],
+            thresholdMeters: 60.0,
+            kind: .redLightCamera,
+            directionDegrees: nil,
+            allowCrossEnforcementMerge: true
+        )
+        XCTAssertNotNil(match)
+        XCTAssertEqual(match?.id, existing.id)
+
+        let opposite = GPXService.findDuplicate(
+            lat: -34.89205,
+            lon: -56.12295,
+            externalID: nil,
+            existing: [existing],
+            thresholdMeters: 60.0,
+            kind: .redLightCamera,
+            directionDegrees: 85,
+            allowCrossEnforcementMerge: true
+        )
+        XCTAssertNil(opposite)
+    }
 }

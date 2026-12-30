@@ -252,6 +252,64 @@ enum GPXService {
         return .fixedRadar
     }
 
+    static func extractDirection(from text: String) -> Double? {
+        let lower = text.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil)
+        let patterns = [
+            #"\bdir\s*[:=]\s*(\d{1,3})\b"#,
+            #"\brumbo\s*[:=]\s*(\d{1,3})\b"#
+        ]
+        for pattern in patterns {
+            guard let regex = try? NSRegularExpression(pattern: pattern),
+                  let match = regex.firstMatch(in: lower, range: NSRange(lower.startIndex..., in: lower)),
+                  let range = Range(match.range(at: 1), in: lower),
+                  let val = Double(lower[range]),
+                  val.isFinite,
+                  (0.0...360.0).contains(val) else {
+                continue
+            }
+            return val.truncatingRemainder(dividingBy: 360.0)
+        }
+        return nil
+    }
+
+    private static func isFixedOrRedLight(_ kind: CameraKind) -> Bool {
+        kind == .fixedRadar || kind == .redLightCamera
+    }
+
+    static func findDuplicate(
+        lat: Double,
+        lon: Double,
+        externalID: String?,
+        existing: [SpeedCamera],
+        thresholdMeters: Double = 40.0,
+        kind: CameraKind? = nil,
+        directionDegrees: Double? = nil,
+        allowCrossEnforcementMerge: Bool = false
+    ) -> SpeedCamera? {
+        for cam in existing {
+            if let ext = externalID, let existingExt = cam.externalID, ext == existingExt {
+                return cam
+            }
+        }
+        for cam in existing {
+            let d = GeoMath.haversineDistance(lat1: lat, lon1: lon, lat2: cam.latitude, lon2: cam.longitude)
+            if d < thresholdMeters {
+                if let kind {
+                    let compatibleKind = cam.kind == kind || (allowCrossEnforcementMerge && isFixedOrRedLight(cam.kind) && isFixedOrRedLight(kind))
+                    if !compatibleKind {
+                        continue
+                    }
+                }
+                if let d1 = directionDegrees, let d2 = cam.directionDegrees,
+                   GeoMath.angularDifference(d1, d2) > 60.0 {
+                    continue
+                }
+                return cam
+            }
+        }
+        return nil
+    }
+
     static func isDuplicate(
         lat: Double,
         lon: Double,
@@ -261,23 +319,15 @@ enum GPXService {
         kind: CameraKind? = nil,
         directionDegrees: Double? = nil
     ) -> Bool {
-        for cam in existing {
-            if let ext = externalID, let existingExt = cam.externalID, ext == existingExt {
-                return true
-            }
-            let d = GeoMath.haversineDistance(lat1: lat, lon1: lon, lat2: cam.latitude, lon2: cam.longitude)
-            if d < thresholdMeters {
-                if let kind, cam.kind != kind {
-                    continue
-                }
-                if let d1 = directionDegrees, let d2 = cam.directionDegrees,
-                   GeoMath.angularDifference(d1, d2) > 60.0 {
-                    continue
-                }
-                return true
-            }
-        }
-        return false
+        findDuplicate(
+            lat: lat,
+            lon: lon,
+            externalID: externalID,
+            existing: existing,
+            thresholdMeters: thresholdMeters,
+            kind: kind,
+            directionDegrees: directionDegrees
+        ) != nil
     }
 
     private static func detectCSVSeparator(_ line: String) -> Character {
@@ -371,6 +421,7 @@ private final class GPXWaypointParserDelegate: NSObject, XMLParserDelegate {
 
         let kind = GPXService.classifyCameraKind(from: combined)
         let limit = GPXService.extractSpeedLimit(from: cleanName) ?? GPXService.extractSpeedLimit(from: cleanDesc)
+        let direction = GPXService.extractDirection(from: cleanDesc)
 
         results.append(ImportedCameraDTO(
             externalID: nil,
@@ -380,7 +431,7 @@ private final class GPXWaypointParserDelegate: NSObject, XMLParserDelegate {
             latitude: lat,
             longitude: lon,
             speedLimitKmh: limit,
-            directionDegrees: nil,
+            directionDegrees: direction,
             notes: cleanDesc
         ))
     }

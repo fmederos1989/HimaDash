@@ -35,51 +35,91 @@ struct RadarsHubView: View {
                     Section {
                         HStack(spacing: 8) {
                             summaryPill(count: cameras.count, label: "Total", color: HimaTheme.amber)
+                            summaryPill(count: cameras.filter { $0.source == .officialUY || $0.source == .samplePack }.count, label: "Oficial UY", color: HimaTheme.safeGreen)
                             summaryPill(count: cameras.filter { $0.source == .osm }.count, label: "OSM", color: HimaTheme.routeCyan)
-                            summaryPill(count: cameras.filter { $0.source == .importedGPX || $0.source == .importedCSV || $0.source == .samplePack }.count, label: "Import.", color: HimaTheme.safeGreen)
-                            summaryPill(count: cameras.filter { $0.source == .userReport }.count, label: "Propios", color: HimaTheme.warningOrange)
+                            summaryPill(count: cameras.filter { $0.source == .userReport || $0.source == .importedGPX || $0.source == .importedCSV }.count, label: "Propios", color: HimaTheme.warningOrange)
                         }
                         .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
                         .listRowBackground(Color.clear)
 
-                        Button {
-                            fetchOSMCameras()
-                        } label: {
-                            HStack(spacing: 12) {
-                                if isFetchingOSM {
-                                    ProgressView().tint(.black)
-                                } else {
-                                    Image(systemName: "arrow.down.circle.fill")
+                        VStack(spacing: 6) {
+                            Button {
+                                syncAllUruguay()
+                            } label: {
+                                HStack(spacing: 10) {
+                                    if appState.isSyncingUruguayRadars {
+                                        ProgressView().tint(.black)
+                                    } else {
+                                        Image(systemName: "arrow.triangle.2.circlepath.circle.fill")
+                                    }
+                                    Text(appState.isSyncingUruguayRadars ? "Descargando radares de todo Uruguay…" : "Actualizar TODO Uruguay (MTOP + IM + OSM)")
+                                        .font(.subheadline.bold())
+                                        .lineLimit(2)
+                                        .multilineTextAlignment(.center)
                                 }
-                                Text(isFetchingOSM ? "Descargando de OpenStreetMap…" : "Descargar Radares OSM (esta zona)")
-                                    .fontWeight(.bold)
+                                .frame(maxWidth: .infinity)
                             }
-                            .frame(maxWidth: .infinity)
+                            .buttonStyle(GloveButtonStyle(background: HimaTheme.amber, foreground: .black))
+                            .disabled(appState.isSyncingUruguayRadars || isFetchingOSM)
+
+                            if let lastSync = appState.lastUruguayRadarSyncDate {
+                                HStack(spacing: 4) {
+                                    Text("Última actualización Uruguay:")
+                                    Text(lastSync, style: .date)
+                                    Text(lastSync, style: .time)
+                                }
+                                .font(.caption2)
+                                .foregroundStyle(HimaTheme.textSecondary)
+                            }
                         }
-                        .buttonStyle(GloveButtonStyle(background: HimaTheme.routeCyan, foreground: .black))
-                        .disabled(isFetchingOSM)
+                        .listRowInsets(EdgeInsets(top: 2, leading: 0, bottom: 4, trailing: 0))
                         .listRowBackground(Color.clear)
 
-                        HStack(spacing: 10) {
+                        HStack(spacing: 8) {
+                            Button {
+                                fetchOSMCameras()
+                            } label: {
+                                VStack(spacing: 4) {
+                                    if isFetchingOSM {
+                                        ProgressView().tint(HimaTheme.routeCyan)
+                                    } else {
+                                        Image(systemName: "arrow.down.circle.fill")
+                                    }
+                                    Text("OSM zona")
+                                        .font(.caption.bold())
+                                }
+                                .foregroundStyle(HimaTheme.routeCyan)
+                                .frame(maxWidth: .infinity, minHeight: 50)
+                                .himaCard(cornerRadius: 14, strokeColor: HimaTheme.routeCyan.opacity(0.5))
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(isFetchingOSM || appState.isSyncingUruguayRadars)
+
                             Button {
                                 showFileImporter = true
                             } label: {
-                                Label("Importar GPX/CSV", systemImage: "doc.badge.plus")
-                                    .font(.subheadline.bold())
-                                    .foregroundStyle(HimaTheme.textPrimary)
-                                    .frame(maxWidth: .infinity, minHeight: 46)
-                                    .himaCard(cornerRadius: 14, strokeColor: HimaTheme.amber.opacity(0.6))
+                                VStack(spacing: 4) {
+                                    Image(systemName: "doc.badge.plus")
+                                    Text("GPX / CSV")
+                                        .font(.caption.bold())
+                                }
+                                .foregroundStyle(HimaTheme.textPrimary)
+                                .frame(maxWidth: .infinity, minHeight: 50)
+                                .himaCard(cornerRadius: 14, strokeColor: HimaTheme.amber.opacity(0.5))
                             }
                             .buttonStyle(.plain)
 
                             Button {
                                 _ = appState.loadUruguaySamplePack()
                             } label: {
-                                Label("Pack Demo UY", systemImage: "flag.fill")
-                                    .font(.subheadline.bold())
-                                    .foregroundStyle(HimaTheme.amber)
-                                    .frame(maxWidth: .infinity, minHeight: 46)
-                                    .himaCard(cornerRadius: 14, strokeColor: HimaTheme.borderSubtle)
+                                VStack(spacing: 4) {
+                                    Image(systemName: "flag.fill")
+                                    Text("Pack UY")
+                                        .font(.caption.bold())
+                                }
+                                .foregroundStyle(HimaTheme.safeGreen)
+                                .frame(maxWidth: .infinity, minHeight: 50)
+                                .himaCard(cornerRadius: 14, strokeColor: HimaTheme.borderSubtle)
                             }
                             .buttonStyle(.plain)
                         }
@@ -288,6 +328,28 @@ struct RadarsHubView: View {
             ) { result in
                 handleFileImport(result)
             }
+        }
+    }
+
+    private func syncAllUruguay() {
+        statusBanner = nil
+        statusIsError = false
+        Task {
+            let report = await appState.syncAllUruguayRadars()
+            let totalFetched = report.mtopCount + report.imCount + report.osmCount
+            if totalFetched == 0 {
+                statusIsError = true
+                statusBanner = report.errors.isEmpty
+                    ? "No se pudieron descargar radares. Verificá tu conexión."
+                    : "Error descargando radares: \(report.errors.joined(separator: " • "))"
+                return
+            }
+            statusIsError = !report.errors.isEmpty && report.added == 0 && report.updated == 0
+            var msg = "Uruguay sincronizado: +\(report.added) nuevos, \(report.updated) enriquecidos • MTOP \(report.mtopCount) · IM \(report.imCount) · OSM \(report.osmCount)"
+            if !report.errors.isEmpty {
+                msg += " (aviso: \(report.errors.joined(separator: " · ")))"
+            }
+            statusBanner = msg
         }
     }
 

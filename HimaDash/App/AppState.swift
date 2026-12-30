@@ -15,6 +15,16 @@ struct PendingIncomingFile: Identifiable {
     let kind: Kind
 }
 
+struct UruguayRadarSyncReport: Sendable {
+    let added: Int
+    let updated: Int
+    let skipped: Int
+    let mtopCount: Int
+    let imCount: Int
+    let osmCount: Int
+    let errors: [String]
+}
+
 @MainActor
 final class AppState: ObservableObject {
     let locationEngine = LocationEngine()
@@ -24,6 +34,7 @@ final class AppState: ObservableObject {
     let navigationEngine = NavigationEngine()
     let tripperManager = TripperDashManager()
     let overpassService = OverpassRadarService()
+    let uruguayOfficialRadarService = UruguayOfficialRadarService()
     let roadSpeedService = RoadSpeedLimitService()
     let weatherService = WeatherService()
     let safetyService = SafetyService()
@@ -40,6 +51,8 @@ final class AppState: ObservableObject {
     @Published var isPocketModeActive: Bool = false
     @Published var isPreparingOffline: Bool = false
     @Published var offlinePrepStatus: String?
+    @Published var isSyncingUruguayRadars: Bool = false
+    @Published var lastUruguayRadarSyncDate: Date? = UserDefaults.standard.object(forKey: "com.himadash.lastUruguayRadarSync") as? Date
     @Published var toastMessage: String?
     @Published var mapDisplayTheme: MapDisplayTheme = {
         let raw = UserDefaults.standard.string(forKey: "com.himadash.mapDisplayTheme") ?? ""
@@ -416,22 +429,64 @@ final class AppState: ObservableObject {
 
     @discardableResult
     func importCameras(_ dtos: [ImportedCameraDTO]) -> (added: Int, skipped: Int) {
-        guard let modelContext else { return (0, 0) }
+        let res = importCamerasDetailed(dtos, mergeThresholdMeters: 45.0)
+        return (res.added, res.skipped + res.updated)
+    }
+
+    @discardableResult
+    func importCamerasDetailed(
+        _ dtos: [ImportedCameraDTO],
+        mergeThresholdMeters: Double = 55.0
+    ) -> (added: Int, updated: Int, skipped: Int) {
+        guard let modelContext else { return (0, 0, dtos.count) }
         refreshCameraCache()
         var existing = cachedCameras
         var added = 0
+        var updated = 0
         var skipped = 0
 
         for dto in dtos {
-            if GPXService.isDuplicate(
+            if let existingCam = GPXService.findDuplicate(
                 lat: dto.latitude,
                 lon: dto.longitude,
                 externalID: dto.externalID,
                 existing: existing,
+                thresholdMeters: mergeThresholdMeters,
                 kind: dto.kind,
-                directionDegrees: dto.directionDegrees
+                directionDegrees: dto.directionDegrees,
+                allowCrossEnforcementMerge: true
             ) {
-                skipped += 1
+                var didChange = false
+                if existingCam.source != .userReport {
+                    if existingCam.speedLimitKmh == nil, let newLimit = dto.speedLimitKmh {
+                        existingCam.speedLimitKmh = newLimit
+                        didChange = true
+                    }
+                    if existingCam.directionDegrees == nil, let newDir = dto.directionDegrees {
+                        existingCam.directionDegrees = newDir
+                        didChange = true
+                    }
+                    if existingCam.externalID == nil, let newExt = dto.externalID {
+                        existingCam.externalID = newExt
+                        didChange = true
+                    }
+                    if dto.source == .officialUY && existingCam.source != .officialUY {
+                        let wasSampleOrOSM = (existingCam.source == .samplePack || existingCam.name.hasSuffix("(OSM)"))
+                        existingCam.source = .officialUY
+                        if wasSampleOrOSM && !dto.name.isEmpty {
+                            existingCam.name = dto.name
+                        }
+                        if !dto.notes.isEmpty && !existingCam.notes.contains(dto.notes) {
+                            existingCam.notes = existingCam.notes.isEmpty ? dto.notes : "\(existingCam.notes) • \(dto.notes)"
+                        }
+                        didChange = true
+                    }
+                }
+                if didChange {
+                    updated += 1
+                } else {
+                    skipped += 1
+                }
                 continue
             }
             let cam = SpeedCamera(
@@ -450,11 +505,93 @@ final class AppState: ObservableObject {
             added += 1
         }
 
-        if added > 0 {
+        if added > 0 || updated > 0 {
             try? modelContext.save()
             refreshCameraCache()
         }
-        return (added, skipped)
+        return (added, updated, skipped)
+    }
+
+    func syncAllUruguayRadars() async -> UruguayRadarSyncReport {
+        guard !isSyncingUruguayRadars else {
+            return UruguayRadarSyncReport(added: 0, updated: 0, skipped: 0, mtopCount: 0, imCount: 0, osmCount: 0, errors: ["Sincronización ya en curso"])
+        }
+        isSyncingUruguayRadars = true
+        defer { isSyncingUruguayRadars = false }
+
+        let officialService = uruguayOfficialRadarService
+        let osmService = overpassService
+
+        let imTask = Task { () -> Result<[ImportedCameraDTO], Error> in
+            do { return .success(try await officialService.fetchMontevideoFixedRadars()) }
+            catch { return .failure(error) }
+        }
+        let mtopTask = Task { () -> Result<[ImportedCameraDTO], Error> in
+            do { return .success(try await officialService.fetchMTOPRouteRadars()) }
+            catch { return .failure(error) }
+        }
+        let osmTask = Task { () -> Result<[ImportedCameraDTO], Error> in
+            do { return .success(try await osmService.fetchAllUruguayCameras()) }
+            catch { return .failure(error) }
+        }
+
+        let imRes = await imTask.value
+        let mtopRes = await mtopTask.value
+        let osmRes = await osmTask.value
+
+        var errors: [String] = []
+        var imDTOs: [ImportedCameraDTO] = []
+        var mtopDTOs: [ImportedCameraDTO] = []
+        var osmDTOs: [ImportedCameraDTO] = []
+
+        switch imRes {
+        case .success(let list): imDTOs = list
+        case .failure(let err): errors.append("IM Montevideo: \(err.localizedDescription)")
+        }
+        switch mtopRes {
+        case .success(let list): mtopDTOs = list
+        case .failure(let err): errors.append("MTOP: \(err.localizedDescription)")
+        }
+        switch osmRes {
+        case .success(let list): osmDTOs = list
+        case .failure(let err): errors.append("OSM: \(err.localizedDescription)")
+        }
+
+        // Order matters: official IM + MTOP names first, then OSM enriches speed/direction & adds interior cameras
+        var added = 0
+        var updated = 0
+        var skipped = 0
+        for batch in [imDTOs, mtopDTOs, osmDTOs] where !batch.isEmpty {
+            let r = importCamerasDetailed(batch, mergeThresholdMeters: 60.0)
+            added += r.added
+            updated += r.updated
+            skipped += r.skipped
+        }
+
+        if !imDTOs.isEmpty || !mtopDTOs.isEmpty || !osmDTOs.isEmpty {
+            let now = Date()
+            lastUruguayRadarSyncDate = now
+            UserDefaults.standard.set(now, forKey: "com.himadash.lastUruguayRadarSync")
+            if added > 0 {
+                showToast("Uruguay: +\(added) radares nuevos")
+            } else if updated > 0 {
+                showToast("Base Uruguay al día (\(updated) actualizados)")
+            } else {
+                showToast("Base Uruguay al día")
+            }
+        } else {
+            showToast("Sin conexión para actualizar radares")
+        }
+
+        return UruguayRadarSyncReport(
+            added: added,
+            updated: updated,
+            skipped: skipped,
+            mtopCount: mtopDTOs.count,
+            imCount: imDTOs.count,
+            osmCount: osmDTOs.count,
+            errors: errors
+        )
     }
 
     @discardableResult
@@ -466,7 +603,7 @@ final class AppState: ObservableObject {
         }
         let parsed = GPXService.parseGPXWaypoints(data: data, source: .samplePack)
         let result = importCameras(parsed)
-        showToast("Pack Demo UY: +\(result.added) radares cargados")
+        showToast("Pack Uruguay: +\(result.added) radares cargados")
         return result
     }
 
@@ -484,12 +621,21 @@ final class AppState: ObservableObject {
     }
 
     private func seedInitialSampleIfEmpty() {
-        let key = "com.himadash.didSeedSampleRadars.uy.v1"
-        guard !UserDefaults.standard.bool(forKey: key) else { return }
-        if cachedCameras.isEmpty {
-            _ = loadUruguaySamplePack()
+        let v1Key = "com.himadash.didSeedSampleRadars.uy.v1"
+        let v2Key = "com.himadash.didSeedFullUruguayRadars.v2"
+        if !UserDefaults.standard.bool(forKey: v1Key) {
+            if cachedCameras.isEmpty {
+                _ = loadUruguaySamplePack()
+            }
+            UserDefaults.standard.set(true, forKey: v1Key)
+            UserDefaults.standard.set(true, forKey: v2Key)
+            return
         }
-        UserDefaults.standard.set(true, forKey: key)
+        // One-time upgrade for existing installs to merge the full offline Uruguay pack without duplicating or touching user reports
+        if !UserDefaults.standard.bool(forKey: v2Key) {
+            _ = loadUruguaySamplePack()
+            UserDefaults.standard.set(true, forKey: v2Key)
+        }
     }
 
     func showToast(_ message: String) {

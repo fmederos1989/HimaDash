@@ -1,132 +1,1547 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<gpx version="1.1" creator="HimaDash-SamplePack-UY" xmlns="http://www.topografix.com/GPX/1/1">
+<gpx version="1.1" creator="HimaDash-OfficialPack-UY" xmlns="http://www.topografix.com/GPX/1/1">
   <metadata>
-    <name>Radares Demo Uruguay - HimaDash</name>
-    <desc>Pack de ejemplo con radares fijos, fotomultas y controles en Montevideo, Ruta Interbalnearia (MTOP) y rutas nacionales de Uruguay. Verificar siempre la señalización oficial vigente.</desc>
+    <name>Radares Uruguay Completo - HimaDash (IM + MTOP + OSM)</name>
+    <desc>Base oficial combinada de radares fijos y fotomultas de todo Uruguay (Intendencia de Montevideo, MTOP rutas nacionales y OpenStreetMap). Actualizable en vivo desde la app.</desc>
   </metadata>
-  <wpt lat="-34.8837" lon="-56.0856">
-    <name>Av. Italia y Lido (MVD) @75</name>
-    <desc>Radar fijo Montevideo máxima 75 km/h</desc>
+  <wpt lat="-34.893242" lon="-56.192730">
+    <name>Av Gral Rondeau y Venezuela @45</name>
+    <desc>Intendencia de Montevideo Oficial • Máx. 45 km/h • OpenStreetMap Uruguay</desc>
     <sym>Speed Camera</sym>
   </wpt>
-  <wpt lat="-34.8891" lon="-56.1074">
-    <name>Av. Italia y Mataojo (MVD) @75</name>
-    <desc>Radar fijo Montevideo máxima 75 km/h</desc>
+  <wpt lat="-34.887159" lon="-56.114457">
+    <name>Av Italia y Caldas @60</name>
+    <desc>Intendencia de Montevideo Oficial • Máx. 60 km/h • OpenStreetMap Uruguay</desc>
     <sym>Speed Camera</sym>
   </wpt>
-  <wpt lat="-34.8920" lon="-56.1229">
-    <name>Av. Italia y Caldas (MVD) @60</name>
-    <desc>Fotomulta semáforo y velocidad 60 km/h</desc>
-    <sym>Red Light Camera</sym>
-  </wpt>
-  <wpt lat="-34.8906" lon="-56.1394">
-    <name>Av. Italia y Almirón (MVD) @60</name>
-    <desc>Fotomulta semáforo y velocidad 60 km/h</desc>
-    <sym>Red Light Camera</sym>
-  </wpt>
-  <wpt lat="-34.8962" lon="-56.1032">
-    <name>Rambla Malvín - Orinoco @60</name>
-    <desc>Radar fijo Rambla máxima 60 km/h</desc>
+  <wpt lat="-34.905651" lon="-56.187984">
+    <name>Av. 18 de Julio y Yaguarón</name>
+    <desc>Intendencia de Montevideo Oficial</desc>
     <sym>Speed Camera</sym>
   </wpt>
-  <wpt lat="-34.9108" lon="-56.1387">
-    <name>Rambla Pocitos - Kibón @60</name>
-    <desc>Radar fijo Rambla máxima 60 km/h</desc>
+  <wpt lat="-34.874085" lon="-56.138865">
+    <name>Av. 8 de Octubre &amp; Larravide @45</name>
+    <desc>Intendencia de Montevideo Oficial • Máx. 45 km/h • OpenStreetMap Uruguay</desc>
     <sym>Speed Camera</sym>
   </wpt>
-  <wpt lat="-34.9209" lon="-56.1538">
-    <name>Rambla Pocitos - Trouville @60</name>
-    <desc>Radar fijo Rambla máxima 60 km/h</desc>
+  <wpt lat="-34.864362" lon="-56.210008">
+    <name>Av. Agraciada y Valentín Gómez @45</name>
+    <desc>Intendencia de Montevideo Oficial • Máx. 45 km/h • OpenStreetMap Uruguay</desc>
     <sym>Speed Camera</sym>
   </wpt>
-  <wpt lat="-34.9163" lon="-56.1687">
-    <name>Rambla Parque Rodó @60</name>
-    <desc>Radar fijo Rambla máxima 60 km/h</desc>
+  <wpt lat="-34.869579" lon="-56.240337">
+    <name>Av. Carlos María Ramírez &amp; Camambú @45</name>
+    <desc>Intendencia de Montevideo Oficial • Máx. 45 km/h • OpenStreetMap Uruguay</desc>
     <sym>Speed Camera</sym>
   </wpt>
-  <wpt lat="-34.9136" lon="-56.1820">
-    <name>Rambla Sur - Palermo @45</name>
-    <desc>Radar fijo zona ciclovía máxima 45 km/h</desc>
+  <wpt lat="-34.797475" lon="-56.224505">
+    <name>Av. Cesar Mayo Gutierrez &amp; Cno. Carmelo Colman @60</name>
+    <desc>Intendencia de Montevideo Oficial • Máx. 60 km/h • OpenStreetMap Uruguay</desc>
     <sym>Speed Camera</sym>
   </wpt>
-  <wpt lat="-34.9098" lon="-56.1984">
-    <name>Rambla Sur - Ciudad Vieja @45</name>
-    <desc>Radar fijo zona ciclovía máxima 45 km/h</desc>
+  <wpt lat="-34.845665" lon="-56.272774">
+    <name>Av. Cibils y Mirunga @45</name>
+    <desc>Intendencia de Montevideo Oficial • Máx. 45km/h • OpenStreetMap Uruguay</desc>
     <sym>Speed Camera</sym>
   </wpt>
-  <wpt lat="-34.9016" lon="-56.1652">
-    <name>Bulevar Artigas y Rivera @45</name>
-    <desc>Fotomulta semáforo y velocidad 45 km/h</desc>
-    <sym>Red Light Camera</sym>
-  </wpt>
-  <wpt lat="-34.8942" lon="-56.1661">
-    <name>Bulevar Artigas y Tres Cruces @60</name>
-    <desc>Fotomulta semáforo y velocidad 60 km/h</desc>
-    <sym>Red Light Camera</sym>
-  </wpt>
-  <wpt lat="-34.8685" lon="-56.2248">
-    <name>Accesos Ruta 1 - La Teja @75</name>
-    <desc>Radar fijo accesos Montevideo 75 km/h</desc>
+  <wpt lat="-34.866517" lon="-56.268168">
+    <name>Av. Cibils y Verdún @45</name>
+    <desc>Intendencia de Montevideo Oficial • Máx. 45 km/h</desc>
     <sym>Speed Camera</sym>
   </wpt>
-  <wpt lat="-34.8886" lon="-56.1897">
-    <name>Av. Agraciada y San Martín @45</name>
-    <desc>Fotomulta semáforo 45 km/h</desc>
-    <sym>Red Light Camera</sym>
-  </wpt>
-  <wpt lat="-34.8442" lon="-55.9866">
-    <name>Interbalnearia km 22 - Almenara @75</name>
-    <desc>Radar fijo MTOP Costa de Oro 75 km/h</desc>
+  <wpt lat="-34.874866" lon="-56.158451">
+    <name>Av. Dr. Luis Alberto de Herrera y Cádiz @45</name>
+    <desc>Intendencia de Montevideo Oficial • Máx. 45 km/h • OpenStreetMap Uruguay</desc>
     <sym>Speed Camera</sym>
   </wpt>
-  <wpt lat="-34.8038" lon="-55.9132">
-    <name>Interbalnearia km 29 - El Pinar @75</name>
-    <desc>Radar fijo MTOP máxima 75 km/h</desc>
+  <wpt lat="-34.842447" lon="-56.152339">
+    <name>Av. Gral. Flores y Salustio @60</name>
+    <desc>Intendencia de Montevideo Oficial • Máx. 60 km/h • OpenStreetMap Uruguay</desc>
     <sym>Speed Camera</sym>
   </wpt>
-  <wpt lat="-34.7705" lon="-55.8390">
-    <name>Interbalnearia km 38 - Salinas @75</name>
-    <desc>Radar fijo MTOP máxima 75 km/h</desc>
+  <wpt lat="-34.876231" lon="-56.045181">
+    <name>Av. Italia y Lido @75</name>
+    <desc>Intendencia de Montevideo Oficial • OpenStreetMap Uruguay</desc>
     <sym>Speed Camera</sym>
   </wpt>
-  <wpt lat="-34.7604" lon="-55.7646">
-    <name>Interbalnearia km 45 - Atlántida @60</name>
-    <desc>Radar fijo MTOP cruce Atlántida 60 km/h</desc>
+  <wpt lat="-34.887040" lon="-56.121302">
+    <name>Av. Italia y Mataojo @60</name>
+    <desc>Intendencia de Montevideo Oficial • Máx. 60 km/h • OpenStreetMap Uruguay</desc>
     <sym>Speed Camera</sym>
   </wpt>
-  <wpt lat="-34.7568" lon="-55.5882">
-    <name>Interbalnearia km 64 - San Luis @75</name>
-    <desc>Radar fijo MTOP máxima 75 km/h</desc>
+  <wpt lat="-34.884290" lon="-56.092740">
+    <name>Av. Italia y Sepee @75</name>
+    <desc>Intendencia de Montevideo Oficial • Máx. 75 km/h</desc>
     <sym>Speed Camera</sym>
   </wpt>
-  <wpt lat="-34.8531" lon="-55.2764">
-    <name>Piriápolis - Acceso Ruta 37 @60</name>
-    <desc>Control Policía Caminera máxima 60 km/h</desc>
-    <sym>Police</sym>
-  </wpt>
-  <wpt lat="-34.9388" lon="-54.9482">
-    <name>Rambla Punta del Este - Mansa @60</name>
-    <desc>Radar fijo Maldonado máxima 60 km/h</desc>
+  <wpt lat="-34.863726" lon="-56.196150">
+    <name>Av. Joaquín Suárez y Av. Juan Carlos Blanco</name>
+    <desc>Intendencia de Montevideo Oficial</desc>
     <sym>Speed Camera</sym>
   </wpt>
-  <wpt lat="-34.7892" lon="-54.9225">
-    <name>Ruta 9 - Acceso San Carlos @75</name>
-    <desc>Radar fijo MTOP máxima 75 km/h</desc>
+  <wpt lat="-34.866435" lon="-56.192365">
+    <name>Av. Millán y Cisplatina @45</name>
+    <desc>Intendencia de Montevideo Oficial • Máx. 45 km/h</desc>
     <sym>Speed Camera</sym>
   </wpt>
-  <wpt lat="-34.4565" lon="-57.8231">
-    <name>Ruta 1 km 177 - Acceso Colonia @60</name>
-    <desc>Radar fijo ingreso Colonia 60 km/h</desc>
+  <wpt lat="-34.902866" lon="-56.161412">
+    <name>Av. Rivera y Avda. Luis P. Ponce @45</name>
+    <desc>Intendencia de Montevideo Oficial • Máx. 45 km/h • OpenStreetMap Uruguay</desc>
     <sym>Speed Camera</sym>
   </wpt>
-  <wpt lat="-34.6669" lon="-56.2162">
-    <name>Ruta 5 - Acceso Progreso @75</name>
-    <desc>Radar fijo MTOP máxima 75 km/h</desc>
+  <wpt lat="-34.895270" lon="-56.120437">
+    <name>Av. Rivera y E. Arrascaeta @45</name>
+    <desc>Intendencia de Montevideo Oficial • Máx. 45 km/h</desc>
     <sym>Speed Camera</sym>
   </wpt>
-  <wpt lat="-34.3842" lon="-55.2421">
-    <name>Ruta 8 - Acceso Minas @60</name>
-    <desc>Control Policía Caminera Lavalleja 60 km/h</desc>
-    <sym>Police</sym>
+  <wpt lat="-34.902364" lon="-56.184770">
+    <name>Av. Uruguay y Vázquez @45</name>
+    <desc>Intendencia de Montevideo Oficial • Máx. 45 km/h • OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.832256" lon="-56.167992">
+    <name>Avenida General San Martín y Pablo Scremini @45</name>
+    <desc>Intendencia de Montevideo Oficial • Máx. 45 km/h • OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.802710" lon="-56.136607">
+    <name>Avenida José Belloni y Camino Pettirossi @45</name>
+    <desc>Intendencia de Montevideo Oficial • Máx. 45km/h • OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.894016" lon="-56.144316">
+    <name>Avenida Luis Alberto de Herrera &amp; Ayacucho @45</name>
+    <desc>Intendencia de Montevideo Oficial • OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.834630" lon="-56.221477">
+    <name>Avenida Millán &amp; Avenida General Eugenio Garzón</name>
+    <desc>Intendencia de Montevideo Oficial</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.906831" lon="-56.163629">
+    <name>Bv. Artigas y Canelones @45</name>
+    <desc>Intendencia de Montevideo Oficial • Máx. 45 km/h • OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.874859" lon="-56.167055">
+    <name>Bv. Artigas y Pedernal @60</name>
+    <desc>Intendencia de Montevideo Oficial • Máx. 60 km/h • OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.851750" lon="-56.183644">
+    <name>Bv. Batlle y Ordóñez y Ibirocahy @60</name>
+    <desc>Intendencia de Montevideo Oficial • Máx. 60 km/h • OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.885760" lon="-56.138957">
+    <name>Bv. Batlle y Ordóñez y Mateo Cabral @60</name>
+    <desc>Intendencia de Montevideo Oficial • Máx. 60 km/h • OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.871445" lon="-56.190214">
+    <name>Bv. General Artigas y Av. Millán @60</name>
+    <desc>Intendencia de Montevideo Oficial • Máx. 60 km/h • OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.912971" lon="-56.162957">
+    <name>Bvar. Artigas y 21 de Setiembre @21</name>
+    <desc>Intendencia de Montevideo Oficial</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.869828" lon="-56.168928">
+    <name>Bvar. Artigas y Campisteguy @60</name>
+    <desc>Intendencia de Montevideo Oficial • Máx. 60 km/h • OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.879295" lon="-56.147888">
+    <name>Bvar. José Batlle y Ordóñez y Avda. 8 de Octubre</name>
+    <desc>Intendencia de Montevideo Oficial</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.870968" lon="-56.104794">
+    <name>Camino Carrasco y Lugo</name>
+    <desc>Intendencia de Montevideo Oficial</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.892674" lon="-56.085765">
+    <name>Caramurú &amp; Hernani</name>
+    <desc>Intendencia de Montevideo Oficial</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.864376" lon="-56.186766">
+    <name>Carmelo y Avenida Burgues @45</name>
+    <desc>Intendencia de Montevideo Oficial • Máx. 45 km/h</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.837740" lon="-56.117950">
+    <name>Cno. Maldonado y Turín @45</name>
+    <desc>Intendencia de Montevideo Oficial • Máx. 45 km/h • OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.895066" lon="-56.169984">
+    <name>Ferrer Serra y Juan Paullier @45</name>
+    <desc>Intendencia de Montevideo Oficial • Máx. 45 km/h • OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.886468" lon="-56.159082">
+    <name>Gral. Urquiza y Comandante Braga @45</name>
+    <desc>Intendencia de Montevideo Oficial • Máx. 45 km/h</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.851400" lon="-56.228234">
+    <name>José Llupes y Vitoria @45</name>
+    <desc>Intendencia de Montevideo Oficial • Máx. 45 km/h • OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.876065" lon="-56.146280">
+    <name>Juan Jacobo Rousseau y María Stagnero de Munar @45</name>
+    <desc>Intendencia de Montevideo Oficial • OpenStreetMap Uruguay • dir:80</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.882360" lon="-56.196271">
+    <name>Jujuy y Entre Ríos @45</name>
+    <desc>Intendencia de Montevideo Oficial • OpenStreetMap Uruguay • dir:330</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.809909" lon="-56.221247">
+    <name>Matto Grosso &amp; Av Gral Eugenio Garzón @60</name>
+    <desc>Intendencia de Montevideo Oficial • Máx. 60 km/h • OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.888885" lon="-56.176951">
+    <name>Nueva Palmira y Democracia @45</name>
+    <desc>Intendencia de Montevideo Oficial • OpenStreetMap Uruguay • dir:290</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.924922" lon="-56.154894">
+    <name>Rambla M. Gandhi y Solano García @60</name>
+    <desc>Intendencia de Montevideo Oficial • Máx. 60 km/h • OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.896148" lon="-56.104404">
+    <name>Rambla O'Higgins y 18 de Diciembre @60</name>
+    <desc>Intendencia de Montevideo Oficial • Máx. 60 km/h • OpenStreetMap Uruguay • La camara apunta a veces al este y a veces al oeste.</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.895101" lon="-56.085125">
+    <name>Rambla O'Higgins y Motivos de Proteo @60</name>
+    <desc>Intendencia de Montevideo Oficial • Máx. 60 km/h • OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.890908" lon="-56.054413">
+    <name>Rambla Rep. de México y Costa Rica @60</name>
+    <desc>Intendencia de Montevideo Oficial • Máx. 60 km/h • OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.898842" lon="-56.064438">
+    <name>Rambla República de México y José Cúneo Perinetti</name>
+    <desc>Intendencia de Montevideo Oficial</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.909668" lon="-56.140442">
+    <name>Rambla República del Perú y Basilio Pereyra de la Luz @60</name>
+    <desc>Intendencia de Montevideo Oficial • Máx. 60 km/h • OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.917674" lon="-56.169008">
+    <name>Rambla Wilson &amp; Avenida Doctor Juan A. Cachón @60</name>
+    <desc>Intendencia de Montevideo Oficial • Máx. 60 km/h</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.912662" lon="-56.192902">
+    <name>Rambla y Rio Negro @60</name>
+    <desc>Intendencia de Montevideo Oficial • (velocidad máxima 60Km/h para todos los carriles con excepción del carril contiguo a ciclovía en sentido al este que es de 45Km/h)</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.845372" lon="-56.237176">
+    <name>Santa Lucía &amp; Joaquin Pose @45</name>
+    <desc>Intendencia de Montevideo Oficial • Máx. 45 km/h • OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.868575" lon="-56.210436">
+    <name>Uruguayana &amp; Enrique Turini</name>
+    <desc>Intendencia de Montevideo Oficial</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.864274" lon="-56.121983">
+    <name>Veracierto e Ingeniero Agron José A. Otamendi @45</name>
+    <desc>Intendencia de Montevideo Oficial • Máx. 45 km/h</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.902506" lon="-56.204868">
+    <name>Accesos MVD km 1.5 — Juan Carlos Gomez</name>
+    <desc>MTOP Oficial • 1K530/1K570 • Juan Carlos Gomez</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.870273" lon="-56.219114">
+    <name>Accesos MVD km 2.2 — Capurro @90</name>
+    <desc>MTOP Oficial • 2K210/2K220 • Capurro • OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.871988" lon="-56.233259">
+    <name>Accesos MVD km 3.6 — Refineria @90</name>
+    <desc>MTOP Oficial • 3K650/3K750 • Refineria • OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.866987" lon="-56.246202">
+    <name>Accesos MVD km 5.1 — Pantanoso E @90</name>
+    <desc>MTOP Oficial • 5K100 • Pantanoso E • OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.864510" lon="-56.250175">
+    <name>Accesos MVD km 5.6 — Pantanoso S @75</name>
+    <desc>MTOP Oficial • 5K600 • Pantanoso S • OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.864133" lon="-56.252698">
+    <name>Accesos MVD km 5.8 — Santin Carlos Rossi @75</name>
+    <desc>MTOP Oficial • 5K845 • Santin Carlos Rossi • OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.366281" lon="-57.051803">
+    <name>Ruta 1 km 101.7 — Ecilda Paullier S-E @60</name>
+    <desc>MTOP Oficial • 101K738 • Ecilda Paullier S-E • OpenStreetMap Uruguay • MTOP</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.336200" lon="-57.260300">
+    <name>Ruta 1 km 121.0 — Colonia Valdense</name>
+    <desc>MTOP Oficial • 120K987 • Colonia Valdense • OpenStreetMap Uruguay • MTOP</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.455600" lon="-57.815600">
+    <name>Ruta 1 km 174.2 — Colonia del Sacramento @45</name>
+    <desc>MTOP Oficial • 174k210 • Colonia del Sacramento • OpenStreetMap Uruguay • MTOP</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.800605" lon="-56.345928">
+    <name>Ruta 1 km 19.9 — Basilio Muñoz</name>
+    <desc>MTOP Oficial • 19k865/20k070 • Basilio Muñoz</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.741500" lon="-56.444500">
+    <name>Ruta 1 km 29 — Penino a + @60</name>
+    <desc>MTOP Oficial • 29k000 • Penino a + • OpenStreetMap Uruguay • MTOP</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.754700" lon="-56.424300">
+    <name>Ruta 1 km 29.4 — Penino a - @60</name>
+    <desc>MTOP Oficial • 29K360 • Penino a - • OpenStreetMap Uruguay • MTOP</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.644800" lon="-56.620900">
+    <name>Ruta 1 km 51.6 — Paso Mauricio @75</name>
+    <desc>MTOP Oficial • 51K571/51K278 • Paso Mauricio • OpenStreetMap Uruguay • MTOP • dir:290</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.590500" lon="-56.705200">
+    <name>Ruta 1 km 61.3 — Punta de Valdez @75</name>
+    <desc>MTOP Oficial • 61K336/61K178 • Punta de Valdez • OpenStreetMap Uruguay • MTOP</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.796100" lon="-56.003100">
+    <name>Ruta 101 km 24.8 — Barrio Aeroparque @75</name>
+    <desc>MTOP Oficial • 24K825 • Barrio Aeroparque • OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.789800" lon="-56.001600">
+    <name>Ruta 101 km 25.5 — Barrio Aeroparque @75</name>
+    <desc>MTOP Oficial • 25K541 • Barrio Aeroparque • OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.818400" lon="-56.015000">
+    <name>Ruta 102 km 22.9 — Leopolis @60</name>
+    <desc>MTOP Oficial • 22K900 • Leopolis • OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.816100" lon="-56.029200">
+    <name>Ruta 102 km 24.2 — Parque Martinelli @60</name>
+    <desc>MTOP Oficial • 24K220 • Parque Martinelli • OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.812400" lon="-56.037400">
+    <name>Ruta 102 km 24.9 — Los Paraisos @60</name>
+    <desc>MTOP Oficial • 24K950/25K085 • Los Paraisos • OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.797200" lon="-56.062700">
+    <name>Ruta 102 km 27.8 — Campeón del Siglo</name>
+    <desc>MTOP Oficial • 27K840 • Campeón del Siglo • OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.792479" lon="-56.097877">
+    <name>Ruta 102 km 31.6 — Camino Cruz del Sur</name>
+    <desc>MTOP Oficial • 31K618/31K516 • Camino Cruz del Sur • OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.797045" lon="-56.152445">
+    <name>Ruta 102 km 36.8 — Av de las Instrucciones</name>
+    <desc>MTOP Oficial • 36K750/36K636 • Av de las Instrucciones • OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.782826" lon="-56.246663">
+    <name>Ruta 102 km 45.9 — Camino Fauquet</name>
+    <desc>MTOP Oficial • 45K900 • Camino Fauquet • OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.643568" lon="-56.070215">
+    <name>Ruta 107 km 0.4 — Sauce N-O @60</name>
+    <desc>MTOP Oficial • 0K394 • Sauce N-O • OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.545617" lon="-55.878122">
+    <name>Ruta 11 km 138.4 — San Jacinto O</name>
+    <desc>MTOP Oficial • 138K372 • San Jacinto O</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.550381" lon="-55.868850">
+    <name>Ruta 11 km 139.4 — San Jacinto S-E</name>
+    <desc>MTOP Oficial • 139K390 • San Jacinto S-E</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.354737" lon="-57.038991">
+    <name>Ruta 11 km 14.6 — Ecilda Paullier N-E @45</name>
+    <desc>MTOP Oficial • 14K621 • Ecilda Paullier N-E • OpenStreetMap Uruguay • MTOP</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.321397" lon="-56.808275">
+    <name>Ruta 11 km 38.9 — Juan Soler @45</name>
+    <desc>MTOP Oficial • 38K923 • Juan Soler • OpenStreetMap Uruguay • MTOP</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.324803" lon="-56.801061">
+    <name>Ruta 11 km 39.6 — Juan Soler @45</name>
+    <desc>MTOP Oficial • 39K646 • Juan Soler • OpenStreetMap Uruguay • MTOP</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.461197" lon="-56.378031">
+    <name>Ruta 11 km 86.6 — Santa Lucí­a S-E</name>
+    <desc>MTOP Oficial • 86K573 • Santa Lucí­a S-E</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.520708" lon="-56.301072">
+    <name>Ruta 11 km 96.6 — Canelones N-O</name>
+    <desc>MTOP Oficial • 96K586 • Canelones N-O • OpenStreetMap Uruguay • MTOP</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.343312" lon="-55.772935">
+    <name>Ruta 12 km 78.8 — Tala O</name>
+    <desc>MTOP Oficial • 78K836 • Tala O</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-33.514700" lon="-56.883300">
+    <name>Ruta 14 km 138.6 — Trinidad Acceso E @75</name>
+    <desc>MTOP Oficial • 138K644 • Trinidad Acceso E • OpenStreetMap Uruguay • MTOP</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.492374" lon="-54.314649">
+    <name>Ruta 15 km 27.5 — Rocha S @45</name>
+    <desc>MTOP Oficial • 27K482 • Rocha S • OpenStreetMap Uruguay • MTOP</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-33.215000" lon="-54.369600">
+    <name>Ruta 17 km 289.4 — Treinta y Tres</name>
+    <desc>MTOP Oficial • 289K350 • Treinta y Tres • OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-33.684483" lon="-53.551352">
+    <name>Ruta 19 km 10.0 — 18 de Julio @45</name>
+    <desc>MTOP Oficial • 9K970 • 18 de Julio • OpenStreetMap Uruguay • MTOP</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-33.877300" lon="-57.372400">
+    <name>Ruta 2 km 182.0 — Florencio Sanchez @45</name>
+    <desc>MTOP Oficial • 181K957 • Florencio Sanchez • OpenStreetMap Uruguay • MTOP</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.445898" lon="-57.837529">
+    <name>Ruta 21 km 178.5 — Colonia N</name>
+    <desc>MTOP Oficial • 178K500 • Colonia N</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-33.517139" lon="-58.199578">
+    <name>Ruta 21 km 322.9 — Puente s/Rio San Salvador</name>
+    <desc>MTOP Oficial • 322K880 • Puente s/Rio San Salvador • OpenStreetMap Uruguay • MTOP</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-33.965500" lon="-57.092300">
+    <name>Ruta 23 km 149.5 — Ismael Cortinas @45</name>
+    <desc>MTOP Oficial • 149K485 • Ismael Cortinas • OpenStreetMap Uruguay • MTOP</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-32.365300" lon="-54.212200">
+    <name>Ruta 26 km 430.7 — Melo / Ruta 26 O @26</name>
+    <desc>MTOP Oficial • 430K679 • Melo / Ruta 26 O • OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-32.601644" lon="-53.406697">
+    <name>Ruta 26 km 84.9 — Río Branco</name>
+    <desc>MTOP Oficial • 84K870 • Río Branco</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.333900" lon="-56.731100">
+    <name>Ruta 3 92K275 ap — San José-Pque Rodó @45</name>
+    <desc>MTOP Oficial • 92K275 ap • San José-Pque Rodó • OpenStreetMap Uruguay • MTOP</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-33.536300" lon="-56.888700">
+    <name>Ruta 3 km 187.1 — Trinidad Acceso Sur @45</name>
+    <desc>MTOP Oficial • 187K090 • Trinidad Acceso Sur • OpenStreetMap Uruguay • MTOP</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-33.512800" lon="-56.912400">
+    <name>Ruta 3 km 191.4 — Trinidad Acceso N-O</name>
+    <desc>MTOP Oficial • 191K370 • Trinidad Acceso N-O</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-32.207294" lon="-58.004029">
+    <name>Ruta 3 km 383.5 — Constancia @50</name>
+    <desc>MTOP Oficial • 383k490 • Constancia • OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-31.839938" lon="-57.886380">
+    <name>Ruta 3 km 432.0 — Termas Guaviyu</name>
+    <desc>MTOP Oficial • 432K005 • Termas Guaviyu</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-31.658741" lon="-57.891712">
+    <name>Ruta 3 km 453.1 — Chapicuy @60</name>
+    <desc>MTOP Oficial • 453k110 • Chapicuy • OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-31.456802" lon="-57.904820">
+    <name>Ruta 3 km 477.0 — Termas Dayman Sur</name>
+    <desc>MTOP Oficial • 476K980 • Termas Dayman Sur</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-31.449712" lon="-57.914257">
+    <name>Ruta 3 km 478.3 — Termas Dayman Norte</name>
+    <desc>MTOP Oficial • 478K265 • Termas Dayman Norte</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-31.416148" lon="-57.941012">
+    <name>Ruta 3 km 482.9 — Salto Sur</name>
+    <desc>MTOP Oficial • 482K920 • Salto Sur</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-30.248540" lon="-57.587850">
+    <name>Ruta 3 km 624.0 — Bella Unión</name>
+    <desc>MTOP Oficial • 624K037 • Bella Unión</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-30.263100" lon="-57.590100">
+    <name>Ruta 3 km 626.4 — Bella Unión - Barrio las Láminas</name>
+    <desc>MTOP Oficial • 626K411 • Bella Unión - Barrio las Láminas</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.518000" lon="-56.761300">
+    <name>Ruta 3 km 71.2 — Villa Marí­a Acceso @45</name>
+    <desc>MTOP Oficial • 71K150 • Villa Marí­a Acceso • OpenStreetMap Uruguay • MTOP</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.512300" lon="-56.762300">
+    <name>Ruta 3 km 71.8 — Villa Marí­a Acceso @45</name>
+    <desc>MTOP Oficial • 71K785 • Villa Marí­a Acceso • OpenStreetMap Uruguay • MTOP</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-30.418700" lon="-56.489700">
+    <name>Ruta 30 km 128.3 — Artigas (Acceso Ruta 4)</name>
+    <desc>MTOP Oficial • 128K280 • Artigas (Acceso Ruta 4)</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-30.422400" lon="-56.466300">
+    <name>Ruta 30 km 130.9 — Artigas (Bypass O-E)</name>
+    <desc>MTOP Oficial • 130K890 • Artigas (Bypass O-E)</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-30.434100" lon="-56.453100">
+    <name>Ruta 30 km 132.7 — Artigas (Pintado Grande)</name>
+    <desc>MTOP Oficial • 132K715 • Artigas (Pintado Grande)</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.716944" lon="-55.879167">
+    <name>Ruta 34 km 41.1 — La Montañesa</name>
+    <desc>MTOP Oficial • 041K090 • La Montañesa</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.725833" lon="-55.876667">
+    <name>Ruta 34 km 42.2 — La Montañesa</name>
+    <desc>MTOP Oficial • 042K190 • La Montañesa</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-32.360728" lon="-57.209396">
+    <name>Ruta 4 km 380.1 — Guichón</name>
+    <desc>MTOP Oficial • 380K110 • Guichón</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.800805" lon="-56.264078">
+    <name>Ruta 5 km 13.3 — La Redención</name>
+    <desc>MTOP Oficial • 13K322/13K625 • La Redención</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.767317" lon="-56.266248">
+    <name>Ruta 5 km 17.5 — Fauquet</name>
+    <desc>MTOP Oficial • 17K541/17K788 • Fauquet</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-33.366100" lon="-56.509100">
+    <name>Ruta 5 km 186.4 — Santa Bernardina</name>
+    <desc>MTOP Oficial • 186K392 • Santa Bernardina</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-32.825100" lon="-56.498700">
+    <name>Ruta 5 km 248 — Pueblo Centenario</name>
+    <desc>MTOP Oficial • 248K000 • Pueblo Centenario</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.597100" lon="-56.261900">
+    <name>Ruta 5 km 37.5 — Juanicó</name>
+    <desc>MTOP Oficial • 37K480 • Juanicó • OpenStreetMap Uruguay • MTOP</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-31.810500" lon="-55.975500">
+    <name>Ruta 5 km 377.4 — Paso Bonilla</name>
+    <desc>MTOP Oficial • 377K354 • Paso Bonilla</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.591200" lon="-56.262900">
+    <name>Ruta 5 km 38.1 — Juanicó</name>
+    <desc>MTOP Oficial • 38K131 • Juanicó • OpenStreetMap Uruguay • MTOP</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-31.741400" lon="-55.982500">
+    <name>Ruta 5 km 386.0 — Tacuarembó / Ruta 26 S @26</name>
+    <desc>MTOP Oficial • 385K972 • Tacuarembó / Ruta 26 S</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-31.696597" lon="-55.941203">
+    <name>Ruta 5 km 393.0 — Tacuerembó / Ruta 26 N a @26</name>
+    <desc>MTOP Oficial • 393K020 • Tacuerembó / Ruta 26 N a</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-31.693900" lon="-55.938700">
+    <name>Ruta 5 km 393.6 — Tacuarembó / Ruta 26 N b @26</name>
+    <desc>MTOP Oficial • 393K605 • Tacuarembó / Ruta 26 N b</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.032187" lon="-57.899923">
+    <name>Ruta 55 km 13.3 — Campana @45</name>
+    <desc>MTOP Oficial • 13K340 • Campana • OpenStreetMap Uruguay • MTOP</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.707379" lon="-56.205205">
+    <name>Ruta 67 km 24.9 — Las Piedras N-E</name>
+    <desc>MTOP Oficial • 24K850 • Las Piedras N-E • OpenStreetMap Uruguay • MTOP</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.653248" lon="-56.074948">
+    <name>Ruta 67 km 39.4 — Sauce S-O @60</name>
+    <desc>MTOP Oficial • 39K395 • Sauce S-O • OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-32.360300" lon="-54.153000">
+    <name>Ruta 7 km 1.1 — Melo / Ruta 7 NE</name>
+    <desc>MTOP Oficial • 1K136 • Melo / Ruta 7 NE • OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.104175" lon="-55.657928">
+    <name>Ruta 7 km 110.2 — Casupá SO</name>
+    <desc>MTOP Oficial • 110K240 • Casupá SO • OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.098006" lon="-55.652192">
+    <name>Ruta 7 km 111.1 — Casupá NE</name>
+    <desc>MTOP Oficial • 111K100 • Casupá NE • OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-33.867728" lon="-55.551641">
+    <name>Ruta 7 km 142.0 — Alejandro Gallinal SO</name>
+    <desc>MTOP Oficial • 142K010 • Alejandro Gallinal SO</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-33.860069" lon="-55.536424">
+    <name>Ruta 7 km 143.9 — Alejandro Gallinal NE</name>
+    <desc>MTOP Oficial • 143K910 • Alejandro Gallinal NE</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-33.473438" lon="-55.151311">
+    <name>Ruta 7 km 204.3 — José Batlle y Ordoñez Sur</name>
+    <desc>MTOP Oficial • 204K320 • José Batlle y Ordoñez Sur</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-33.464343" lon="-55.146061">
+    <name>Ruta 7 km 205.5 — José Batlle y Ordoñez Norte</name>
+    <desc>MTOP Oficial • 205K485 • José Batlle y Ordoñez Norte</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-33.112580" lon="-55.132554">
+    <name>Ruta 7 km 250.0 — Ruta 7 Cerro Chato Sur</name>
+    <desc>MTOP Oficial • 249K960 • Ruta 7 Cerro Chato Sur</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-32.924143" lon="-54.955350">
+    <name>Ruta 7 km 279.9 — Santa Clara del Olimar Sur</name>
+    <desc>MTOP Oficial • 279K880 • Santa Clara del Olimar Sur</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-32.917781" lon="-54.931230">
+    <name>Ruta 7 km 282.5 — Santa Clara del Olimar Norte</name>
+    <desc>MTOP Oficial • 282K530 • Santa Clara del Olimar Norte</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-32.841244" lon="-54.766776">
+    <name>Ruta 7 km 303.5 — Tupambae Sur</name>
+    <desc>MTOP Oficial • 303K455 • Tupambae Sur</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-32.836536" lon="-54.754627">
+    <name>Ruta 7 km 304.8 — Tupambae Norte</name>
+    <desc>MTOP Oficial • 304K835 • Tupambae Norte</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-32.622947" lon="-54.591848">
+    <name>Ruta 7 km 337.2 — Cerro de las Cuentas</name>
+    <desc>MTOP Oficial • 337K215 • Cerro de las Cuentas</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-32.518086" lon="-54.540964">
+    <name>Ruta 7 km 350.6 — Fraile Muerto S</name>
+    <desc>MTOP Oficial • 350K615 • Fraile Muerto S</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-32.506473" lon="-54.514818">
+    <name>Ruta 7 km 354.4 — Fraile Muerto N</name>
+    <desc>MTOP Oficial • 354K415 • Fraile Muerto N</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.549511" lon="-55.876389">
+    <name>Ruta 7 km 52.5 — San Jacinto S-O</name>
+    <desc>MTOP Oficial • 52K528 • San Jacinto S-O</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.350115" lon="-55.767512">
+    <name>Ruta 7 km 77.8 — Tala S</name>
+    <desc>MTOP Oficial • 77K785 • Tala S</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.341116" lon="-55.754073">
+    <name>Ruta 7 km 79.5 — Tala NE</name>
+    <desc>MTOP Oficial • 79K500 • Tala NE</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.205910" lon="-55.743640">
+    <name>Ruta 7 km 94.6 — Fray Marcos S</name>
+    <desc>MTOP Oficial • 94K610 • Fray Marcos S • OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.192485" lon="-55.728910">
+    <name>Ruta 7 km 97.6 — Fray Marcos NE</name>
+    <desc>MTOP Oficial • 97K620/98K078 • Fray Marcos NE • OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.754179" lon="-56.019186">
+    <name>Ruta 74 km 25.1 — Barros Blancos @60</name>
+    <desc>MTOP Oficial • 25K135 • Barros Blancos • OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.715624" lon="-56.051481">
+    <name>Ruta 74 km 30.5 — Ruta 6 @60</name>
+    <desc>MTOP Oficial • 30K510 • Ruta 6 • OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.686634" lon="-55.968091">
+    <name>Ruta 75 km 35.2 — Villa Jardines de Pando</name>
+    <desc>MTOP Oficial • 35K175 • Villa Jardines de Pando</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.820700" lon="-56.099900">
+    <name>Ruta 8 km 13.5 — Punta de Rieles-Barros Blancos @60</name>
+    <desc>MTOP Oficial • 13K457/13K385 • Punta de Rieles-Barros Blancos • OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-33.742900" lon="-54.753800">
+    <name>Ruta 8 km 217.1 — Pirarajá / Ruta 8 N</name>
+    <desc>MTOP Oficial • 217K132 • Pirarajá / Ruta 8 N • OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.822200" lon="-56.100500">
+    <name>Ruta 8 km 23.5 — Punta de Rieles-Barros Blancos @60</name>
+    <desc>MTOP Oficial • 23K479 • Punta de Rieles-Barros Blancos • OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.766600" lon="-56.022000">
+    <name>Ruta 8 km 24.4 — Punta de Rieles-Barros Blancos @60</name>
+    <desc>MTOP Oficial • 24K410 • Punta de Rieles-Barros Blancos • OpenStreetMap Uruguay • dir:50</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.761200" lon="-56.014000">
+    <name>Ruta 8 km 25.0 — Punta de Rieles-Barros Blancos @60</name>
+    <desc>MTOP Oficial • 25K025 • Punta de Rieles-Barros Blancos • OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-33.202400" lon="-54.383100">
+    <name>Ruta 8 km 288.6 — Treinta y Tres / Ruta 8 N</name>
+    <desc>MTOP Oficial • 288K645 • Treinta y Tres / Ruta 8 N • OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-32.390400" lon="-54.138600">
+    <name>Ruta 8 km 392.0 — Melo / Ruta 8 S</name>
+    <desc>MTOP Oficial • 391K991 • Melo / Ruta 8 S</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-32.344200" lon="-54.168300">
+    <name>Ruta 8 km 401.9 — Melo / Ruta 8 N</name>
+    <desc>MTOP Oficial • 401K886 • Melo / Ruta 8 N</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.425301" lon="-56.282600">
+    <name>Ruta 81 km 10.4 — Paso a Pache E</name>
+    <desc>MTOP Oficial • 10k390 • Paso a Pache E</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.427996" lon="-56.287708">
+    <name>Ruta 81 km 9.8 — Paso a Pache O</name>
+    <desc>MTOP Oficial • 9K815 • Paso a Pache O</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.501778" lon="-54.332493">
+    <name>Ruta 9 km 205.4 — Rocha O</name>
+    <desc>MTOP Oficial • 205k380 • Rocha O</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.475781" lon="-54.304814">
+    <name>Ruta 9 km 209.4 — Rocha E @60</name>
+    <desc>MTOP Oficial • 209K409 • Rocha E • OpenStreetMap Uruguay • MTOP</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.205100" lon="-53.853800">
+    <name>Ruta 9 km 264.0 — Castillos</name>
+    <desc>MTOP Oficial • 264K038 • Castillos</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-33.694100" lon="-53.447600">
+    <name>Ruta 9 km 338.1 — Chuy</name>
+    <desc>MTOP Oficial • 338K106 • Chuy</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-32.323373" lon="-58.046379">
+    <name>Ruta 90 km 5.4 — Paysandú</name>
+    <desc>MTOP Oficial • 5k440 • Paysandú</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.865200" lon="-55.139600">
+    <name>Ruta 93 km 109.6 — La Capuera @60</name>
+    <desc>MTOP Oficial • 109k603 • La Capuera • OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.864500" lon="-55.136464">
+    <name>Ruta 93 km 109.9 — La Capuera @60</name>
+    <desc>MTOP Oficial • 109k900 • La Capuera • OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.867467" lon="-55.240903">
+    <name>Ruta 93 km 2.6 — Arrayanes</name>
+    <desc>MTOP Oficial • 2k552 • Arrayanes • OpenStreetMap Uruguay • Intendencia de Maldonado</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.826300" lon="-56.000500">
+    <name>Ruta IB km 22.1 — Almenara</name>
+    <desc>MTOP Oficial • 22K079/21K826 • Almenara</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.803100" lon="-55.953800">
+    <name>Ruta IB km 27.4 — Colinas de Solymar @75</name>
+    <desc>MTOP Oficial • 27K442/27K093 • Colinas de Solymar • OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.780600" lon="-55.873800">
+    <name>Ruta IB km 35.4 — Neptunia</name>
+    <desc>MTOP Oficial • 35K369/35K210 • Neptunia</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.777800" lon="-55.857100">
+    <name>Ruta IB km 37.1 — Av. Nogueira y Colón @75</name>
+    <desc>MTOP Oficial • 37K065/36K800 • Av. Nogueira y Colón • OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.771800" lon="-55.822100">
+    <name>Ruta IB km 40.4 — Marindia</name>
+    <desc>MTOP Oficial • 40K435/40K091 • Marindia</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.762000" lon="-55.588200">
+    <name>Ruta IB km 63 — San Luis</name>
+    <desc>MTOP Oficial • 63k000 • San Luis</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.770500" lon="-55.574800">
+    <name>Ruta IB km 64 — San Luis @60</name>
+    <desc>MTOP Oficial • 64k000 • San Luis • OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-33.980834" lon="-58.289195">
+    <name>Carmelo O</name>
+    <desc>OpenStreetMap Uruguay • MTOP</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.203677" lon="-53.852473">
+    <name>Castillos @60</name>
+    <desc>OpenStreetMap Uruguay • MTOP</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-33.696770" lon="-53.448085">
+    <name>Chuy @45</name>
+    <desc>OpenStreetMap Uruguay • MTOP</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.445405" lon="-57.837250">
+    <name>Colonia N</name>
+    <desc>OpenStreetMap Uruguay • MTOP</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.643926" lon="-56.624152">
+    <name>Paso Mauricio a - @75</name>
+    <desc>OpenStreetMap Uruguay • MTOP • dir:110</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.839836" lon="-55.303739">
+    <name>Playa Hermosa @45</name>
+    <desc>OpenStreetMap Uruguay • Intendencia de Maldonado</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.591212" lon="-56.703714">
+    <name>Punta de Valdez a - @75</name>
+    <desc>OpenStreetMap Uruguay • MTOP</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.799522" lon="-56.264794">
+    <name>Radar Fijo (OSM) @60</name>
+    <desc>OpenStreetMap Uruguay • dir:160</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.856616" lon="-54.943962">
+    <name>Radar Fijo (OSM)</name>
+    <desc>OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.865873" lon="-56.192575">
+    <name>Radar Fijo (OSM) @45</name>
+    <desc>OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.894911" lon="-56.119864">
+    <name>Radar Fijo (OSM) @45</name>
+    <desc>OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.949058" lon="-54.926083">
+    <name>Radar Fijo (OSM) @60</name>
+    <desc>OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.863503" lon="-56.152044">
+    <name>Radar Fijo (OSM) @60</name>
+    <desc>OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.841181" lon="-56.196933">
+    <name>Radar Fijo (OSM) @60</name>
+    <desc>OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.765968" lon="-55.759164">
+    <name>Radar Fijo (OSM) @60</name>
+    <desc>OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.765144" lon="-55.753279">
+    <name>Radar Fijo (OSM) @60</name>
+    <desc>OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.924906" lon="-56.169754">
+    <name>Radar Fijo (OSM) @60</name>
+    <desc>OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.379067" lon="-55.262640">
+    <name>Radar Fijo (OSM) @45</name>
+    <desc>OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.354762" lon="-55.244481">
+    <name>Radar Fijo (OSM) @45</name>
+    <desc>OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-33.167754" lon="-57.128050">
+    <name>Radar Fijo (OSM) @60</name>
+    <desc>OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.887048" lon="-56.159490">
+    <name>Radar Fijo (OSM) @45</name>
+    <desc>OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.764193" lon="-55.584743">
+    <name>Radar Fijo (OSM) @60</name>
+    <desc>OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.726426" lon="-55.963409">
+    <name>Radar Fijo (OSM) @45</name>
+    <desc>OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-33.124799" lon="-58.303644">
+    <name>Radar Fijo (OSM) @45</name>
+    <desc>OpenStreetMap Uruguay • dir:340</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-33.131362" lon="-58.295445">
+    <name>Radar Fijo (OSM) @45</name>
+    <desc>OpenStreetMap Uruguay • dir:90</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-33.127005" lon="-58.300890">
+    <name>Radar Fijo (OSM) @45</name>
+    <desc>OpenStreetMap Uruguay • dir:330</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.883678" lon="-56.091042">
+    <name>Radar Fijo (OSM) @75</name>
+    <desc>OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.892716" lon="-56.086490">
+    <name>Radar Fijo (OSM) @45</name>
+    <desc>OpenStreetMap Uruguay • dir:55</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.863777" lon="-56.186740">
+    <name>Radar Fijo (OSM) @45</name>
+    <desc>OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.863580" lon="-56.122573">
+    <name>Radar Fijo (OSM) @45</name>
+    <desc>OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.784197" lon="-55.887961">
+    <name>Radar Fijo (OSM) @30</name>
+    <desc>OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.778107" lon="-55.393600">
+    <name>Radar Fijo (OSM) @30</name>
+    <desc>OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.889252" lon="-56.165559">
+    <name>Radar Fijo (OSM) @45</name>
+    <desc>OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.888419" lon="-56.165676">
+    <name>Radar Fijo (OSM) @45</name>
+    <desc>OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-31.872656" lon="-57.864574">
+    <name>Radar Fijo (OSM) @45</name>
+    <desc>OpenStreetMap Uruguay • MTOP</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.910238" lon="-54.872532">
+    <name>Radar Fijo (OSM)</name>
+    <desc>OpenStreetMap Uruguay • dir:2</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.911655" lon="-54.872802">
+    <name>Radar Fijo (OSM)</name>
+    <desc>OpenStreetMap Uruguay • dir:192</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-31.659689" lon="-57.891792">
+    <name>Radar Fijo (OSM) @60</name>
+    <desc>OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-33.140511" lon="-58.287886">
+    <name>Radar Fijo (OSM) @45</name>
+    <desc>OpenStreetMap Uruguay • dir:180</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-33.127894" lon="-58.299671">
+    <name>Radar Fijo (OSM) @45</name>
+    <desc>OpenStreetMap Uruguay • dir:160</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.807974" lon="-55.911524">
+    <name>Radar Fijo (OSM) @45</name>
+    <desc>OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.832623" lon="-55.950638">
+    <name>Radar Fijo (OSM) @60</name>
+    <desc>OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.864621" lon="-56.268468">
+    <name>Radar Fijo (OSM) @45</name>
+    <desc>OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.861491" lon="-56.148019">
+    <name>Radar Fijo (OSM) @60</name>
+    <desc>OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.857001" lon="-55.991206">
+    <name>Radar Fijo (OSM) @60</name>
+    <desc>OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.780544" lon="-55.224716">
+    <name>Radar Fijo (OSM) @60</name>
+    <desc>OpenStreetMap Uruguay • Intendencia de Maldonado</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.887488" lon="-54.782774">
+    <name>Radar Fijo (OSM) @60</name>
+    <desc>OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.895178" lon="-54.795907">
+    <name>Radar Fijo (OSM) @60</name>
+    <desc>OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.909720" lon="-54.841577">
+    <name>Radar Fijo (OSM) @60</name>
+    <desc>OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.777303" lon="-55.854421">
+    <name>Radar Fijo (OSM) @75</name>
+    <desc>OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.770851" lon="-55.818041">
+    <name>Radar Fijo (OSM) @75</name>
+    <desc>OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.780555" lon="-55.872920">
+    <name>Radar Fijo (OSM) @75</name>
+    <desc>OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.801136" lon="-55.951063">
+    <name>Radar Fijo (OSM) @75</name>
+    <desc>OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.825972" lon="-55.999648">
+    <name>Radar Fijo (OSM) @75</name>
+    <desc>OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.827346" lon="-56.002057">
+    <name>Radar Fijo (OSM) @75</name>
+    <desc>OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.846406" lon="-56.002639">
+    <name>Radar Fijo (OSM) @60</name>
+    <desc>OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.820374" lon="-55.956033">
+    <name>Radar Fijo (OSM) @60</name>
+    <desc>OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.872575" lon="-56.234417">
+    <name>Radar Fijo (OSM) @90</name>
+    <desc>OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.367599" lon="-55.208470">
+    <name>Radar Fijo (OSM) @45</name>
+    <desc>OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.877683" lon="-56.028585">
+    <name>Radar Fijo (OSM) @75</name>
+    <desc>OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.757502" lon="-56.009056">
+    <name>Radar Fijo (OSM) @60</name>
+    <desc>OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.912374" lon="-56.193954">
+    <name>Radar Fijo (OSM) @60</name>
+    <desc>OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.840823" lon="-56.197519">
+    <name>Radar Fijo (OSM) @60</name>
+    <desc>OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.902369" lon="-54.948441">
+    <name>Radar Fijo (OSM)</name>
+    <desc>OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.908066" lon="-54.946475">
+    <name>Radar Fijo (OSM)</name>
+    <desc>OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.911421" lon="-54.946135">
+    <name>Radar Fijo (OSM) @45</name>
+    <desc>OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.862759" lon="-56.054919">
+    <name>Radar Fijo (OSM) @60</name>
+    <desc>OpenStreetMap Uruguay • Intendencia de Canelones</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.848538" lon="-56.032743">
+    <name>Radar Fijo (OSM) @60</name>
+    <desc>OpenStreetMap Uruguay • Intendencia de Canelones</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.378916" lon="-55.256778">
+    <name>Radar Fijo (OSM) @45</name>
+    <desc>OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.930494" lon="-54.939816">
+    <name>Radar Fijo (OSM) @60</name>
+    <desc>OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.904685" lon="-55.031681">
+    <name>Radar Fijo (OSM) @75</name>
+    <desc>OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.882097" lon="-55.046292">
+    <name>Radar Fijo (OSM) @60</name>
+    <desc>OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.908073" lon="-54.947594">
+    <name>Radar Fijo (OSM)</name>
+    <desc>OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.924824" lon="-54.941481">
+    <name>Radar Fijo (OSM) @60</name>
+    <desc>OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.592445" lon="-55.465190">
+    <name>Radar Fijo (OSM) @45</name>
+    <desc>OpenStreetMap Uruguay • Intendencia de Lavalleja</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.953821" lon="-54.940225">
+    <name>Radar Fijo (OSM) @45</name>
+    <desc>OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.941838" lon="-54.945975">
+    <name>Radar Fijo (OSM) @60</name>
+    <desc>OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.941299" lon="-54.946199">
+    <name>Radar Fijo (OSM) @60</name>
+    <desc>OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.771736" lon="-55.821225">
+    <name>Radar Fijo (OSM) @75</name>
+    <desc>OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.805877" lon="-55.929217">
+    <name>Radar Fijo (OSM) @60</name>
+    <desc>OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.928839" lon="-54.891969">
+    <name>Radar Fijo (OSM) @75</name>
+    <desc>OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.877752" lon="-55.056986">
+    <name>Radar Fijo (OSM) @60</name>
+    <desc>OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.959620" lon="-54.942429">
+    <name>Radar Fijo (OSM) @45</name>
+    <desc>OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.915829" lon="-54.978600">
+    <name>Radar Fijo (OSM) @60</name>
+    <desc>OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.780050" lon="-55.872004">
+    <name>Radar Fijo (OSM) @75</name>
+    <desc>OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.856561" lon="-55.291682">
+    <name>Radar Fijo (OSM) @60</name>
+    <desc>OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.840514" lon="-55.302949">
+    <name>Radar Fijo (OSM) @45</name>
+    <desc>OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.856161" lon="-55.292540">
+    <name>Radar Fijo (OSM) @60</name>
+    <desc>OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.857295" lon="-55.281028">
+    <name>Radar Fijo (OSM) @45</name>
+    <desc>OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.889279" lon="-55.270638">
+    <name>Radar Fijo (OSM)</name>
+    <desc>OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.894028" lon="-55.221944">
+    <name>Radar Fijo (OSM) @60</name>
+    <desc>OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.892172" lon="-55.217283">
+    <name>Radar Fijo (OSM) @60</name>
+    <desc>OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.813091" lon="-56.036236">
+    <name>Radar Fijo (OSM) @60</name>
+    <desc>OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.778681" lon="-54.919640">
+    <name>Radar Fijo (OSM) @60</name>
+    <desc>OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.897627" lon="-56.063018">
+    <name>Radar Fijo (OSM) @60</name>
+    <desc>OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.766112" lon="-56.021716">
+    <name>Radar Fijo (OSM) @60</name>
+    <desc>OpenStreetMap Uruguay • dir:220</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-32.601926" lon="-53.404677">
+    <name>Radar Fijo (OSM)</name>
+    <desc>OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-32.389639" lon="-54.139505">
+    <name>Radar Fijo (OSM) @45</name>
+    <desc>OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-32.344988" lon="-54.168160">
+    <name>Radar Fijo (OSM)</name>
+    <desc>OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-32.379883" lon="-54.143555">
+    <name>Radar Fijo (OSM)</name>
+    <desc>OpenStreetMap Uruguay • dir:260</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-32.380065" lon="-54.144356">
+    <name>Radar Fijo (OSM)</name>
+    <desc>OpenStreetMap Uruguay • dir:85</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.768163" lon="-56.266577">
+    <name>Radar Fijo (OSM) @60</name>
+    <desc>OpenStreetMap Uruguay • dir:10</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.766378" lon="-56.265835">
+    <name>Radar Fijo (OSM) @60</name>
+    <desc>OpenStreetMap Uruguay • dir:190</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.802565" lon="-56.263242">
+    <name>Radar Fijo (OSM) @60</name>
+    <desc>OpenStreetMap Uruguay • dir:340</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.761279" lon="-55.742216">
+    <name>Radar Fijo (OSM) @75</name>
+    <desc>OpenStreetMap Uruguay • dir:200</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.839644" lon="-55.265816">
+    <name>Radar Fijo (OSM) @60</name>
+    <desc>OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.768942" lon="-55.220746">
+    <name>Radar Fijo (OSM) @45</name>
+    <desc>OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.853740" lon="-55.277513">
+    <name>Radar Fijo (OSM) @45</name>
+    <desc>OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.852387" lon="-55.276570">
+    <name>Radar Fijo (OSM) @45</name>
+    <desc>OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.864440" lon="-56.152071">
+    <name>Radar Fijo (OSM) @60</name>
+    <desc>OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.910951" lon="-54.979177">
+    <name>Radar Fijo (OSM) @45</name>
+    <desc>OpenStreetMap Uruguay • dir:270</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.801399" lon="-56.086738">
+    <name>Radar Fijo (OSM) @60</name>
+    <desc>OpenStreetMap Uruguay • dir:260</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.802022" lon="-56.087174">
+    <name>Radar Fijo (OSM) @60</name>
+    <desc>OpenStreetMap Uruguay • dir:10</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.371981" lon="-55.230576">
+    <name>Radar Fijo (OSM) @45</name>
+    <desc>OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.365651" lon="-55.230382">
+    <name>Radar Fijo (OSM)</name>
+    <desc>OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.763385" lon="-56.017321">
+    <name>Radar Fijo (OSM) @60</name>
+    <desc>OpenStreetMap Uruguay • dir:40</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.737561" lon="-56.093975">
+    <name>Radar Fijo (OSM) @45</name>
+    <desc>OpenStreetMap Uruguay • dir:6</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.736769" lon="-56.093688">
+    <name>Radar Fijo (OSM) @45</name>
+    <desc>OpenStreetMap Uruguay • dir:200</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.772930" lon="-55.986116">
+    <name>Radar Fijo (OSM) @75</name>
+    <desc>OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.776304" lon="-56.044436">
+    <name>Radar Fijo (OSM) @60</name>
+    <desc>OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.761734" lon="-56.015335">
+    <name>Radar Fijo (OSM) @60</name>
+    <desc>OpenStreetMap Uruguay • dir:220</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.104907" lon="-56.244080">
+    <name>Radar Fijo (OSM) @45</name>
+    <desc>OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.773928" lon="-56.129189">
+    <name>Radar Fijo (OSM) @60</name>
+    <desc>OpenStreetMap Uruguay • dir:200</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.774149" lon="-56.129133">
+    <name>Radar Fijo (OSM) @60</name>
+    <desc>OpenStreetMap Uruguay • dir:5</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.785542" lon="-55.889270">
+    <name>Radar Fijo (OSM) @20</name>
+    <desc>OpenStreetMap Uruguay • dir:45</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.693255" lon="-55.855475">
+    <name>Radar Fijo (OSM) @90</name>
+    <desc>OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.693262" lon="-55.857631">
+    <name>Radar Fijo (OSM) @90</name>
+    <desc>OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-33.517411" lon="-58.200899">
+    <name>Radar Fijo (OSM) @25</name>
+    <desc>OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-33.512611" lon="-56.913521">
+    <name>Trinidad Acceso N-O @45</name>
+    <desc>OpenStreetMap Uruguay • MTOP</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.951609" lon="-54.937770">
+    <name>bulevar artigas y chiverta @60</name>
+    <desc>OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.947524" lon="-54.936686">
+    <name>bulevar artigas y patagonia @60</name>
+    <desc>OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.881922" lon="-55.047246">
+    <name>interbalnearia y lucero del alba @60</name>
+    <desc>OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
+  </wpt>
+  <wpt lat="-34.913957" lon="-54.984236">
+    <name>rambla y parador 31 mansa @60</name>
+    <desc>OpenStreetMap Uruguay</desc>
+    <sym>Speed Camera</sym>
   </wpt>
 </gpx>

@@ -30,7 +30,8 @@ enum OverpassError: LocalizedError {
 actor OverpassRadarService {
     private let endpoints = [
         "https://overpass-api.de/api/interpreter",
-        "https://overpass.kumi.systems/api/interpreter"
+        "https://overpass.kumi.systems/api/interpreter",
+        "https://overpass.private.coffee/api/interpreter"
     ]
 
     private struct OverpassResponse: Decodable {
@@ -62,12 +63,61 @@ actor OverpassRadarService {
         out body;
         """
 
+        return try await executeQuery(query, timeoutSeconds: 28)
+    }
+
+    func fetchAllUruguayCameras() async throws -> [ImportedCameraDTO] {
+        let areaQuery = """
+        [out:json][timeout:35];
+        area["ISO3166-1"="UY"]["admin_level"="2"]->.uy;
+        (
+          node["highway"="speed_camera"](area.uy);
+          node["enforcement"="maxspeed"](area.uy);
+          node["enforcement"="traffic_signals"](area.uy);
+        );
+        out body;
+        """
+        if let areaResults = try? await executeQuery(areaQuery, timeoutSeconds: 38), !areaResults.isEmpty {
+            return areaResults
+        }
+
+        // Fallback bounding box strictly filtered to Uruguay territory
+        let bboxQuery = """
+        [out:json][timeout:35];
+        (
+          node["highway"="speed_camera"](-35.05,-58.45,-30.08,-53.18);
+          node["enforcement"="maxspeed"](-35.05,-58.45,-30.08,-53.18);
+          node["enforcement"="traffic_signals"](-35.05,-58.45,-30.08,-53.18);
+        );
+        out body;
+        """
+        let bboxResults = try await executeQuery(bboxQuery, timeoutSeconds: 38)
+        return bboxResults.filter { Self.isInsideUruguay(lat: $0.latitude, lon: $0.longitude) }
+    }
+
+    static func isInsideUruguay(lat: Double, lon: Double) -> Bool {
+        guard lat.isFinite, lon.isFinite else { return false }
+        guard (-35.12 ... -30.05).contains(lat),
+              (-58.48 ... -53.08).contains(lon) else {
+            return false
+        }
+        // Exclude Argentina coast across Río de la Plata & lower Río Uruguay
+        if lat < -34.0 && lon < -57.92 {
+            return false
+        }
+        if lat < -33.0 && lon < -58.42 {
+            return false
+        }
+        return true
+    }
+
+    private func executeQuery(_ query: String, timeoutSeconds: TimeInterval = 28) async throws -> [ImportedCameraDTO] {
         var lastError = "sin conexión"
         for endpoint in endpoints {
             guard let url = URL(string: endpoint) else { continue }
             var request = URLRequest(url: url)
             request.httpMethod = "POST"
-            request.timeoutInterval = 28
+            request.timeoutInterval = timeoutSeconds
             request.setValue("application/x-www-form-urlencoded; charset=utf-8", forHTTPHeaderField: "Content-Type")
             request.setValue("HimaDash-iOS/1.0 (Himalayan 450 companion)", forHTTPHeaderField: "User-Agent")
             let formAllowed = CharacterSet.urlQueryAllowed.subtracting(CharacterSet(charactersIn: "+&=?#"))
