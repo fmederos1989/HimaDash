@@ -32,20 +32,20 @@ enum ManeuverType: String, Codable, Sendable {
         }
     }
 
-    /// Compact code used inside K1G TLV route card updates.
+    /// Glyph code used inside real Royal Enfield Tripper Dash K1G TLV packets (05 02 00 01 XX).
     var k1gCode: UInt8 {
         switch self {
-        case .straight: return 0x01
-        case .slightLeft: return 0x02
-        case .slightRight: return 0x03
-        case .turnLeft: return 0x04
-        case .turnRight: return 0x05
-        case .sharpLeft: return 0x06
-        case .sharpRight: return 0x07
-        case .uTurn: return 0x08
-        case .roundabout: return 0x09
-        case .merge: return 0x0A
-        case .arrive: return 0x0F
+        case .straight: return 0x09
+        case .slightLeft: return 0x18
+        case .slightRight: return 0x19
+        case .turnLeft: return 0x14
+        case .turnRight: return 0x15
+        case .sharpLeft: return 0x16
+        case .sharpRight: return 0x17
+        case .uTurn: return 0x3D
+        case .roundabout: return 0x31
+        case .merge: return 0x03
+        case .arrive: return 0x00
         }
     }
 
@@ -189,7 +189,7 @@ enum TripperConnectionState: Equatable, Sendable {
 
     var isActive: Bool {
         switch self {
-        case .connected, .projecting: return true
+        case .handshaking, .connected, .projecting: return true
         default: return false
         }
     }

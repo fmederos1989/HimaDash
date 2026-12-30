@@ -1,41 +1,85 @@
 import Foundation
 import CoreGraphics
 
-enum DashResolutionPreset: String, CaseIterable, Codable, Identifiable {
-    case round480x480
-    case k1g526x300
+enum DashControlTransportMode: String, CaseIterable, Codable, Identifiable {
+    case auto
+    case broadcast
+    case unicast
 
     var id: String { rawValue }
 
     var displayName: String {
         switch self {
-        case .round480x480: return "TFT Redondo 480×480"
-        case .k1g526x300: return "K1G Clásico 526×300"
+        case .auto: return "Automático (Broadcast + Unicast)"
+        case .broadcast: return "Broadcast (192.168.1.255)"
+        case .unicast: return "Unicast directo (192.168.1.1)"
+        }
+    }
+}
+
+enum DashResolutionPreset: String, CaseIterable, Codable, Identifiable {
+    case k1g526x300
+    case k1g528x304
+    case round480x480
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .k1g526x300: return "K1G Oficial 526×300"
+        case .k1g528x304: return "K1G 16-align 528×304"
+        case .round480x480: return "Simulador 480×480"
         }
     }
 
     var pixelSize: CGSize {
         switch self {
-        case .round480x480: return CGSize(width: 480, height: 480)
         case .k1g526x300: return CGSize(width: 526, height: 300)
+        case .k1g528x304: return CGSize(width: 528, height: 304)
+        case .round480x480: return CGSize(width: 480, height: 480)
         }
     }
 }
 
 struct TripperDashConfig: Codable, Equatable {
+    var dashSSID: String = ""
     var dashIP: String = "192.168.1.1"
-    var controlPort: UInt16 = 2002
+    var broadcastIP: String = "192.168.1.255"
+    var controlTxPort: UInt16 = 2000
+    var controlRxPort: UInt16 = 2002
     var videoPort: UInt16 = 5000
-    var targetFPS: Int = 12
-    var bitrateKbps: Int = 420
+    var transportMode: DashControlTransportMode = .auto
+    var targetFPS: Int = 4
+    var bitrateKbps: Int = 250
     var resolutionPreset: DashResolutionPreset = .k1g526x300
-    var skipRSAHandshake: Bool = true
-    var rsaPublicKeyPEM: String = ""
+    var skipRSAHandshake: Bool = false
+    var deviceHostname: String = "HimaDash"
     var autoConnect: Bool = false
     var keepScreenAwake: Bool = false
     var keepAliveWhenLocked: Bool = true
 
-    private static let storageKey = "com.himadash.tripperDashConfig.v1"
+    private static let storageKey = "com.himadash.tripperDashConfig.v2"
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        dashSSID = try c.decodeIfPresent(String.self, forKey: .dashSSID) ?? ""
+        dashIP = try c.decodeIfPresent(String.self, forKey: .dashIP) ?? "192.168.1.1"
+        broadcastIP = try c.decodeIfPresent(String.self, forKey: .broadcastIP) ?? "192.168.1.255"
+        controlTxPort = try c.decodeIfPresent(UInt16.self, forKey: .controlTxPort) ?? 2000
+        controlRxPort = try c.decodeIfPresent(UInt16.self, forKey: .controlRxPort) ?? 2002
+        videoPort = try c.decodeIfPresent(UInt16.self, forKey: .videoPort) ?? 5000
+        transportMode = try c.decodeIfPresent(DashControlTransportMode.self, forKey: .transportMode) ?? .auto
+        targetFPS = try c.decodeIfPresent(Int.self, forKey: .targetFPS) ?? 4
+        bitrateKbps = try c.decodeIfPresent(Int.self, forKey: .bitrateKbps) ?? 250
+        resolutionPreset = try c.decodeIfPresent(DashResolutionPreset.self, forKey: .resolutionPreset) ?? .k1g526x300
+        skipRSAHandshake = try c.decodeIfPresent(Bool.self, forKey: .skipRSAHandshake) ?? false
+        deviceHostname = try c.decodeIfPresent(String.self, forKey: .deviceHostname) ?? "HimaDash"
+        autoConnect = try c.decodeIfPresent(Bool.self, forKey: .autoConnect) ?? false
+        keepScreenAwake = try c.decodeIfPresent(Bool.self, forKey: .keepScreenAwake) ?? false
+        keepAliveWhenLocked = try c.decodeIfPresent(Bool.self, forKey: .keepAliveWhenLocked) ?? true
+    }
 
     static func load() -> TripperDashConfig {
         guard let data = UserDefaults.standard.data(forKey: storageKey),

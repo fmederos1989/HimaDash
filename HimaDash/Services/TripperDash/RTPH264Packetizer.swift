@@ -1,7 +1,11 @@
 import Foundation
 
-/// RFC 6184 H.264 RTP Packetizer (Payload Type 96, 90 kHz clock).
-/// Supports Single NAL Unit packets and FU-A fragmentation, automatically prepending SPS/PPS before IDR keyframes.
+/// RFC 6184 H.264 RTP Packetizer (Payload Type 96, 90 kHz clock) tuned for the
+/// Royal Enfield Himalayan 450 Tripper Dash embedded software decoder:
+/// - Normalizes Baseline SPS header constraint/level bytes to `67 42 00 29...`
+/// - Bundles `SPS + 00 00 00 01 + PPS + 00 00 00 01 + IDR` into ONE compound payload
+/// - Drops SEI (6) and AUD (9) NALs and withholds IDR keyframes if SPS/PPS are missing
+/// - Uses Single-NAL or FU-A (type 28) fragmentation ONLY (never STAP-A type 24)
 final class RTPH264Packetizer {
     let payloadType: UInt8
     let ssrc: UInt32
@@ -9,17 +13,49 @@ final class RTPH264Packetizer {
 
     private(set) var sequenceNumber: UInt16
     private(set) var rtpTimestamp: UInt32 = 0
+    private(set) var cachedSPS: Data?
+    private(set) var cachedPPS: Data?
+
+    private static let annexBStartCode: [UInt8] = [0x00, 0x00, 0x00, 0x01]
 
     init(
         payloadType: UInt8 = 96,
         ssrc: UInt32 = UInt32.random(in: 1...UInt32.max),
         initialSequence: UInt16 = UInt16.random(in: 0...UInt16.max),
-        maxPayloadSize: Int = 1180
+        maxPayloadSize: Int = 1380
     ) {
         self.payloadType = payloadType
         self.ssrc = ssrc
         self.sequenceNumber = initialSequence
         self.maxPayloadSize = max(256, maxPayloadSize)
+    }
+
+    /// Rewrites Baseline SPS of level <= 4.1 to match the Tripper Dash whitelist (`67 42 00 29...`).
+    /// Does not touch slice-header parsing and leaves Main/High profiles or higher levels intact.
+    static func normalizeSPSForDash(_ sps: Data) -> Data {
+        var bytes = [UInt8](sps)
+        guard bytes.count >= 4,
+              (bytes[0] & 0x1F) == 7,
+              bytes[1] == 0x42,
+              bytes[3] <= 0x29 else {
+            return sps
+        }
+        bytes[2] = 0x00
+        bytes[3] = 0x29
+        return Data(bytes)
+    }
+
+    /// Bundles SPS, PPS, and IDR into a single Annex-B compound payload, matching the stock phone app's
+    /// wire format expected by the Tripper Dash FU-A reassembler.
+    static func bundleSPSPPSIDR(sps: Data, pps: Data, idr: Data) -> Data {
+        var out = Data()
+        out.reserveCapacity(sps.count + 4 + pps.count + 4 + idr.count)
+        out.append(sps)
+        out.append(contentsOf: annexBStartCode)
+        out.append(pps)
+        out.append(contentsOf: annexBStartCode)
+        out.append(idr)
+        return out
     }
 
     /// Packetizes a full access unit (array of raw H.264 NAL units WITHOUT start codes).
@@ -30,13 +66,60 @@ final class RTPH264Packetizer {
         pps: Data?,
         timestampIncrement90kHz: UInt32
     ) -> [Data] {
-        var streamNALs: [Data] = []
-        if isKeyframe {
-            if let sps, !sps.isEmpty { streamNALs.append(sps) }
-            if let pps, !pps.isEmpty { streamNALs.append(pps) }
+        if let sps, !sps.isEmpty {
+            cachedSPS = Self.normalizeSPSForDash(sps)
         }
-        streamNALs.append(contentsOf: nalUnits.filter { !$0.isEmpty })
-        guard !streamNALs.isEmpty else { return [] }
+        if let pps, !pps.isEmpty {
+            cachedPPS = pps
+        }
+
+        var filteredNALs: [Data] = []
+        var sawIDR = false
+        for nal in nalUnits where !nal.isEmpty {
+            let nalType = nal[nal.startIndex] & 0x1F
+            switch nalType {
+            case 6, 9:
+                // Drop SEI and AUD
+                continue
+            case 7:
+                cachedSPS = Self.normalizeSPSForDash(nal)
+                continue
+            case 8:
+                cachedPPS = nal
+                continue
+            case 5:
+                sawIDR = true
+                filteredNALs.append(nal)
+            default:
+                filteredNALs.append(nal)
+            }
+        }
+
+        guard !filteredNALs.isEmpty else { return [] }
+
+        var streamNALs: [Data] = []
+        if isKeyframe || sawIDR {
+            guard let spsBytes = cachedSPS, let ppsBytes = cachedPPS else {
+                // Withhold IDR until SPS/PPS parameter sets are available.
+                return []
+            }
+            var bundled = false
+            for nal in filteredNALs {
+                let nalType = nal[nal.startIndex] & 0x1F
+                if !bundled && nalType == 5 {
+                    streamNALs.append(Self.bundleSPSPPSIDR(sps: spsBytes, pps: ppsBytes, idr: nal))
+                    bundled = true
+                } else {
+                    streamNALs.append(nal)
+                }
+            }
+            // Fallback if caller flagged isKeyframe without an explicit type-5 NAL header
+            if !bundled, let first = streamNALs.first {
+                streamNALs[0] = Self.bundleSPSPPSIDR(sps: spsBytes, pps: ppsBytes, idr: first)
+            }
+        } else {
+            streamNALs = filteredNALs
+        }
 
         var packets: [Data] = []
         let ts = rtpTimestamp
@@ -59,9 +142,9 @@ final class RTPH264Packetizer {
         guard bytes.count >= 2 else { return [] }
 
         let nalHeader = bytes[0]
-        let nri = nalHeader & 0x60
+        let fNri = nalHeader & 0xE0
         let nalType = nalHeader & 0x1F
-        let fuIndicator = nri | 28 // FU-A type = 28
+        let fuIndicator = fNri | 28 // FU-A type = 28
 
         let body = Array(bytes.dropFirst())
         let chunkCapacity = maxPayloadSize - 2

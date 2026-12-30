@@ -115,6 +115,12 @@ final class AppState: ObservableObject {
             self?.lastMapSnapshot
         }
 
+        tripperManager.temperatureProvider = { [weak self] in
+            self?.weatherService.currentWeather.map { Int($0.temperatureC.rounded()) }
+        }
+
+        UIDevice.current.isBatteryMonitoringEnabled = true
+
         tripperManager.onQuickReportRequested = { [weak self] in
             guard let self else { return }
             self.selectedTab = 0

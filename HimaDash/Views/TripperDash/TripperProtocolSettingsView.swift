@@ -4,31 +4,104 @@ struct TripperProtocolSettingsView: View {
     @EnvironmentObject private var appState: AppState
     @Environment(\.dismiss) private var dismiss
 
+    @State private var dashSSIDText = ""
+    @State private var deviceHostnameText = ""
     @State private var ipText = ""
-    @State private var controlPortText = ""
+    @State private var broadcastIPText = ""
+    @State private var controlTxPortText = ""
+    @State private var controlRxPortText = ""
     @State private var videoPortText = ""
-    @State private var targetFPS: Double = 6
-    @State private var bitrateKbps: Double = 850
-    @State private var resolutionPreset: DashResolutionPreset = .round480x480
-    @State private var skipRSA = true
-    @State private var rsaPEM = ""
+    @State private var transportMode: DashControlTransportMode = .auto
+    @State private var targetFPS: Double = 4
+    @State private var bitrateKbps: Double = 250
+    @State private var resolutionPreset: DashResolutionPreset = .k1g526x300
+    @State private var skipRSA = false
     @State private var autoConnect = false
     @State private var keepAwake = false
     @State private var keepAliveWhenLocked = true
+    @State private var isDetectingSSID = false
 
     var body: some View {
         NavigationStack {
             Form {
-                Section("Red Wi-Fi del Tablero (Himalayan 450)") {
-                    TextField("IP del Tripper Dash", text: $ipText)
-                        .keyboardType(.decimalPad)
+                Section("Identidad y Autenticación RSA-1024") {
+                    HStack(spacing: 8) {
+                        TextField("SSID de la moto (ej. RE_731W_240923)", text: $dashSSIDText)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .font(.system(.body, design: .monospaced))
+                        Button {
+                            isDetectingSSID = true
+                            Task {
+                                if let detected = await appState.tripperManager.detectCurrentWiFiSSID() {
+                                    dashSSIDText = detected
+                                }
+                                isDetectingSSID = false
+                            }
+                        } label: {
+                            if isDetectingSSID {
+                                ProgressView().tint(HimaTheme.amber)
+                            } else {
+                                Text("Detectar")
+                                    .font(.caption.bold())
+                                    .foregroundStyle(HimaTheme.amber)
+                            }
+                        }
+                        .disabled(isDetectingSSID)
+                    }
                     HStack {
-                        Text("Puerto Control (K1G/UDP)")
+                        Text("Nombre en tablero")
                         Spacer()
-                        TextField("2002", text: $controlPortText)
+                        TextField("HimaDash", text: $deviceHostnameText)
+                            .multilineTextAlignment(.trailing)
+                            .frame(width: 140)
+                    }
+                    Toggle("Omitir handshake RSA (solo pruebas)", isOn: $skipRSA)
+                    Text("El Tripper Dash envía dinámicamente su clave pública RSA-1024 por UDP :2002. HimaDash cifra automáticamente `SSID + clave AES-256` y la devuelve; no necesitás pegar claves PEM.")
+                        .font(.caption2)
+                        .foregroundStyle(HimaTheme.textSecondary)
+                    Text("Estado: \(appState.tripperManager.lastHandshakeStatus) • RX: \(appState.tripperManager.packetsReceived) pkts")
+                        .font(.caption)
+                        .foregroundStyle(HimaTheme.textSecondary)
+                }
+
+                Section("Red Wi-Fi del Tablero (K1G Real)") {
+                    HStack {
+                        Text("IP del tablero")
+                        Spacer()
+                        TextField("192.168.1.1", text: $ipText)
+                            .keyboardType(.decimalPad)
+                            .multilineTextAlignment(.trailing)
+                            .frame(width: 130)
+                    }
+                    HStack {
+                        Text("IP Broadcast")
+                        Spacer()
+                        TextField("192.168.1.255", text: $broadcastIPText)
+                            .keyboardType(.decimalPad)
+                            .multilineTextAlignment(.trailing)
+                            .frame(width: 130)
+                    }
+                    Picker("Transporte control", selection: $transportMode) {
+                        ForEach(DashControlTransportMode.allCases) { mode in
+                            Text(mode.displayName).tag(mode)
+                        }
+                    }
+                    HStack {
+                        Text("Puerto TX Control (App → Moto)")
+                        Spacer()
+                        TextField("2000", text: $controlTxPortText)
                             .keyboardType(.numberPad)
                             .multilineTextAlignment(.trailing)
-                            .frame(width: 90)
+                            .frame(width: 80)
+                    }
+                    HStack {
+                        Text("Puerto RX Control (Moto → App)")
+                        Spacer()
+                        TextField("2002", text: $controlRxPortText)
+                            .keyboardType(.numberPad)
+                            .multilineTextAlignment(.trailing)
+                            .frame(width: 80)
                     }
                     HStack {
                         Text("Puerto Video (RTP H.264)")
@@ -36,18 +109,18 @@ struct TripperProtocolSettingsView: View {
                         TextField("5000", text: $videoPortText)
                             .keyboardType(.numberPad)
                             .multilineTextAlignment(.trailing)
-                            .frame(width: 90)
+                            .frame(width: 80)
                     }
                     Toggle("Auto-conectar al detectar Wi-Fi", isOn: $autoConnect)
                     Toggle("Mantener vivo con pantalla bloqueada 🔒", isOn: $keepAliveWhenLocked)
                         .tint(HimaTheme.safeGreen)
                     Toggle("Mantener pantalla encendida al proyectar", isOn: $keepAwake)
-                    Text("Con 'pantalla bloqueada' activo, HimaDash usa audio silencioso + timers DispatchSource + mapa CPU OpenStreetMap en caché para no perder conexión con el Tripper Dash al guardar el iPhone en el bolsillo.")
+                    Text("En iOS sideloaded sin entitlement de multicast, el modo Automático prueba Broadcast (192.168.1.255:2000) y cambia solo a Unicast (192.168.1.1:2000) si iOS lo bloquea.")
                         .font(.caption2)
                         .foregroundStyle(HimaTheme.textSecondary)
                 }
 
-                Section("Codificador H.264 (VideoToolbox)") {
+                Section("Codificador H.264 (Baseline 4.1)") {
                     Picker("Resolución TFT", selection: $resolutionPreset) {
                         ForEach(DashResolutionPreset.allCases) { preset in
                             Text(preset.displayName).tag(preset)
@@ -56,46 +129,32 @@ struct TripperProtocolSettingsView: View {
 
                     HStack(spacing: 8) {
                         presetChip(title: "RE 4 FPS", fps: 4, bitrate: 250)
-                        presetChip(title: "Óptimo 12", fps: 12, bitrate: 420)
-                        presetChip(title: "Máx 15", fps: 15, bitrate: 520)
+                        presetChip(title: "Fluido 6", fps: 6, bitrate: 350)
+                        presetChip(title: "Alto 8", fps: 8, bitrate: 420)
                     }
 
                     VStack(alignment: .leading) {
                         Text("Cuadros por segundo: \(Int(targetFPS)) FPS")
-                        Slider(value: $targetFPS, in: 3...15, step: 1)
+                        Slider(value: $targetFPS, in: 2...12, step: 1)
                             .tint(HimaTheme.amber)
                     }
                     VStack(alignment: .leading) {
                         Text("Bitrate: \(Int(bitrateKbps)) kbps")
-                        Slider(value: $bitrateKbps, in: 200...1500, step: 25)
+                        Slider(value: $bitrateKbps, in: 180...1000, step: 20)
                             .tint(HimaTheme.routeCyan)
                     }
-                    Text("La app oficial de Royal Enfield envía 4 FPS. El decodificador Visteon K1G de la Himalayan 450 suele rendir mejor entre 12 FPS (420 kbps) y 15 FPS (520 kbps); subir más puede saturar el chip del tablero.")
+                    Text("El decodificador H.264 por software del Tripper Dash (Visteon K1G) exige Baseline 4.1, IDR con SPS+PPS empaquetados y rinde mejor entre 4 FPS (250 kbps) y 6 FPS (350 kbps). Subir de 8 FPS puede congelar la pantalla o bloquear el joystick.")
                         .font(.caption2)
-                        .foregroundStyle(HimaTheme.textSecondary)
-                }
-
-                Section("Handshake K1G / RSA") {
-                    Toggle("Omitir cifrado RSA (modo pruebas)", isOn: $skipRSA)
-                    if !skipRSA {
-                        Text("Clave pública RSA (formato PEM)")
-                            .font(.caption)
-                            .foregroundStyle(HimaTheme.textSecondary)
-                        TextEditor(text: $rsaPEM)
-                            .font(.system(.caption, design: .monospaced))
-                            .frame(minHeight: 110)
-                    }
-                    Text("Estado: \(appState.tripperManager.lastHandshakeStatus)")
-                        .font(.caption)
                         .foregroundStyle(HimaTheme.textSecondary)
                 }
 
                 Section("Cómo vincular con tu Himalayan 450") {
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("1. Encendé el contacto de la moto.")
-                        Text("2. Mantené el joystick izquierdo hacia la DERECHA 3 segundos para activar el Wi-Fi del tablero.")
-                        Text("3. En iOS → Ajustes → Wi-Fi, unite a la red RE_xxxx (clave habitual: 12345678).")
-                        Text("4. Volvé a HimaDash y tocá 'CONECTAR Y PROYECTAR'.")
+                        Text("1. Encendé el contacto y verificá que el tablero esté en modo Digital (ARRIBA en el joystick si está en Analógico).")
+                        Text("2. Cerrá por completo la app oficial de Royal Enfield para que libere los puertos UDP 2000/2002.")
+                        Text("3. Activá el Wi-Fi del tablero (joystick a la DERECHA 3 s) y unite a RE_xxxx en Ajustes → Wi-Fi (clave habitual: 12345678).")
+                        Text("4. Escribí el nombre exacto de tu red RE_xxxx arriba (ej. RE_731W_240923).")
+                        Text("5. Volvé a HimaDash, tocá 'CONECTAR Y PROYECTAR' y aceptá el permiso de Red Local si iOS lo pide.")
                     }
                     .font(.caption)
                     .foregroundStyle(HimaTheme.textSecondary)
@@ -146,14 +205,19 @@ struct TripperProtocolSettingsView: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Guardar") {
                         var cfg = appState.tripperManager.config
+                        cfg.dashSSID = dashSSIDText.trimmingCharacters(in: .whitespacesAndNewlines)
+                        let cleanHost = deviceHostnameText.trimmingCharacters(in: .whitespacesAndNewlines)
+                        cfg.deviceHostname = cleanHost.isEmpty ? "HimaDash" : cleanHost
                         cfg.dashIP = ipText.trimmingCharacters(in: .whitespacesAndNewlines)
-                        if let cp = UInt16(controlPortText) { cfg.controlPort = cp }
+                        cfg.broadcastIP = broadcastIPText.trimmingCharacters(in: .whitespacesAndNewlines)
+                        if let txp = UInt16(controlTxPortText) { cfg.controlTxPort = txp }
+                        if let rxp = UInt16(controlRxPortText) { cfg.controlRxPort = rxp }
                         if let vp = UInt16(videoPortText) { cfg.videoPort = vp }
+                        cfg.transportMode = transportMode
                         cfg.targetFPS = Int(targetFPS)
                         cfg.bitrateKbps = Int(bitrateKbps)
                         cfg.resolutionPreset = resolutionPreset
                         cfg.skipRSAHandshake = skipRSA
-                        cfg.rsaPublicKeyPEM = rsaPEM
                         cfg.autoConnect = autoConnect
                         cfg.keepScreenAwake = keepAwake
                         cfg.keepAliveWhenLocked = keepAliveWhenLocked
@@ -167,14 +231,18 @@ struct TripperProtocolSettingsView: View {
             }
             .onAppear {
                 let cfg = appState.tripperManager.config
+                dashSSIDText = cfg.dashSSID
+                deviceHostnameText = cfg.deviceHostname
                 ipText = cfg.dashIP
-                controlPortText = String(cfg.controlPort)
+                broadcastIPText = cfg.broadcastIP
+                controlTxPortText = String(cfg.controlTxPort)
+                controlRxPortText = String(cfg.controlRxPort)
                 videoPortText = String(cfg.videoPort)
+                transportMode = cfg.transportMode
                 targetFPS = Double(cfg.targetFPS)
                 bitrateKbps = Double(cfg.bitrateKbps)
                 resolutionPreset = cfg.resolutionPreset
                 skipRSA = cfg.skipRSAHandshake
-                rsaPEM = cfg.rsaPublicKeyPEM
                 autoConnect = cfg.autoConnect
                 keepAwake = cfg.keepScreenAwake
                 keepAliveWhenLocked = cfg.keepAliveWhenLocked

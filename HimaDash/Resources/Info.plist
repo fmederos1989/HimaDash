@@ -47,7 +47,7 @@
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
 	<string>HimaDash usa ubicación en segundo plano para seguir grabando tus rutas, darte alertas de radares y mantener la navegación en el Tripper Dash con la pantalla bloqueada.</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>HimaDash se conecta por Wi-Fi local al Tripper Dash de tu Himalayan 450 (192.168.1.1) para proyectar el mapa de navegación y recibir eventos del joystick.</string>
+	<string>HimaDash se conecta por Wi-Fi local al Tripper Dash de tu Himalayan 450 (192.168.1.1, puertos UDP 2000/2002/5000) para autenticar, proyectar el mapa de navegación y recibir eventos del joystick.</string>
 	<key>NSMotionUsageDescription</key>
 	<string>HimaDash usa los sensores de movimiento de forma opcional para detectar posibles caídas en ruta y activar una alerta SOS con tu ubicación.</string>
 	<key>NSAppleMusicUsageDescription</key>

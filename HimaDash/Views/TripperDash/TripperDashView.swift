@@ -3,6 +3,8 @@ import SwiftUI
 struct TripperDashView: View {
     @EnvironmentObject private var appState: AppState
     @State private var showProtocolSettings = false
+    @State private var ssidDraft = ""
+    @State private var isDetectingSSID = false
 
     private var mgr: TripperDashManager { appState.tripperManager }
 
@@ -14,6 +16,14 @@ struct TripperDashView: View {
                 ScrollView {
                     VStack(spacing: 18) {
                         connectionStatusCard
+
+                        if mgr.isDashInAnalogMode {
+                            analogModeBanner
+                        }
+
+                        if mgr.config.dashSSID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || mgr.needsSSIDPrompt {
+                            ssidQuickSetupCard
+                        }
 
                         // Realistic Himalayan 450 4" Split-Screen Circular TFT Simulator
                         VStack(spacing: 12) {
@@ -177,32 +187,38 @@ struct TripperDashView: View {
                         .himaCard(cornerRadius: 20)
 
                         // Live Protocol Telemetry Metrics
-                        HStack(spacing: 10) {
-                            metricBox(title: "FPS", value: String(format: "%.1f", appState.tripperManager.actualFPS), color: HimaTheme.routeCyan)
-                            metricBox(title: "KB/S", value: "\(appState.tripperManager.bytesPerSecond / 1024)", color: HimaTheme.amber)
-                            metricBox(title: "RTP PKTS", value: "\(appState.tripperManager.packetsSent)", color: HimaTheme.safeGreen)
+                        HStack(spacing: 8) {
+                            metricBox(title: "FPS", value: String(format: "%.1f", mgr.actualFPS), color: HimaTheme.routeCyan)
+                            metricBox(title: "KB/S", value: "\(mgr.bytesPerSecond / 1024)", color: HimaTheme.amber)
+                            metricBox(title: "RTP TX", value: "\(mgr.packetsSent)", color: HimaTheme.safeGreen)
+                            metricBox(title: "DASH RX", value: "\(mgr.packetsReceived)", color: mgr.packetsReceived > 0 ? HimaTheme.safeGreen : HimaTheme.textSecondary)
                         }
 
-                        // Primary Connect / Project Button
+                        // Primary Connect / Project / Cancel Button
                         Button {
-                            if appState.tripperManager.connectionState.isActive {
-                                appState.tripperManager.disconnect()
+                            if mgr.connectionState.isActive {
+                                mgr.disconnect()
                             } else {
-                                appState.tripperManager.connectAndProject()
+                                mgr.connectAndProject()
                             }
                         } label: {
                             Label(
-                                appState.tripperManager.connectionState.isActive ? "DETENER PROYECCIÓN TFT" : "CONECTAR Y PROYECTAR",
-                                systemImage: appState.tripperManager.connectionState.isActive ? "stop.circle.fill" : "antenna.radiowaves.left.and.right"
+                                connectButtonTitle,
+                                systemImage: connectButtonIcon
                             )
                             .frame(maxWidth: .infinity)
                         }
                         .buttonStyle(
                             GloveButtonStyle(
-                                background: appState.tripperManager.connectionState.isActive ? HimaTheme.alertRed : HimaTheme.amber,
-                                foreground: appState.tripperManager.connectionState.isActive ? .white : .black
+                                background: mgr.connectionState.isActive ? HimaTheme.alertRed : HimaTheme.amber,
+                                foreground: mgr.connectionState.isActive ? .white : .black
                             )
                         )
+
+                        // Compact live protocol log card
+                        if !mgr.eventLog.isEmpty {
+                            liveLogCard
+                        }
                     }
                     .padding()
                 }
@@ -222,7 +238,141 @@ struct TripperDashView: View {
             .sheet(isPresented: $showProtocolSettings) {
                 TripperProtocolSettingsView()
             }
+            .onAppear {
+                if ssidDraft.isEmpty {
+                    ssidDraft = mgr.config.dashSSID
+                }
+                mgr.refreshWiFiStatus()
+            }
         }
+    }
+
+    private var connectButtonTitle: String {
+        switch mgr.connectionState {
+        case .handshaking: return "CANCELAR CONEXIÓN"
+        case .connected, .projecting: return "DETENER PROYECCIÓN TFT"
+        default: return "CONECTAR Y PROYECTAR"
+        }
+    }
+
+    private var connectButtonIcon: String {
+        switch mgr.connectionState {
+        case .handshaking: return "xmark.circle.fill"
+        case .connected, .projecting: return "stop.circle.fill"
+        default: return "antenna.radiowaves.left.and.right"
+        }
+    }
+
+    private var analogModeBanner: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .foregroundStyle(.black)
+            Text("El tablero está en modo Analógico (sin video). Mantené ARRIBA en el joystick del manillar para cambiar a modo Digital.")
+                .font(.caption.bold())
+                .foregroundStyle(.black)
+            Spacer(minLength: 0)
+        }
+        .padding(12)
+        .background(HimaTheme.amber)
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+
+    private var ssidQuickSetupCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Image(systemName: "wifi.exclamationmark")
+                    .foregroundStyle(HimaTheme.amber)
+                Text("Nombre Wi-Fi de la moto (RE_xxxx)")
+                    .font(.subheadline.bold())
+                    .foregroundStyle(HimaTheme.textPrimary)
+            }
+            Text("El handshake RSA-1024 oficial de Royal Enfield requiere el nombre exacto de la red Wi-Fi de tu moto (ej. RE_731W_240923). Guardalo una sola vez.")
+                .font(.caption2)
+                .foregroundStyle(HimaTheme.textSecondary)
+
+            HStack(spacing: 8) {
+                TextField("RE_xxxx_xxxxxx", text: $ssidDraft)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .font(.system(.subheadline, design: .monospaced))
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 8)
+                    .background(HimaTheme.bgElevated)
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .foregroundStyle(HimaTheme.textPrimary)
+
+                Button {
+                    isDetectingSSID = true
+                    Task {
+                        if let detected = await mgr.detectCurrentWiFiSSID() {
+                            ssidDraft = detected
+                        }
+                        isDetectingSSID = false
+                    }
+                } label: {
+                    if isDetectingSSID {
+                        ProgressView().tint(HimaTheme.amber).frame(width: 58, height: 34)
+                    } else {
+                        Text("Detectar")
+                            .font(.caption.bold())
+                            .foregroundStyle(HimaTheme.amber)
+                            .frame(height: 34)
+                            .padding(.horizontal, 10)
+                            .background(HimaTheme.bgElevated)
+                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    }
+                }
+                .disabled(isDetectingSSID)
+
+                Button("Guardar") {
+                    let cleaned = ssidDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+                    var cfg = mgr.config
+                    cfg.dashSSID = cleaned
+                    mgr.config = cfg
+                    if !cleaned.isEmpty {
+                        mgr.needsSSIDPrompt = false
+                        mgr.appendLog("WIFI", "SSID guardado: \(cleaned)")
+                    }
+                }
+                .font(.caption.bold())
+                .foregroundStyle(.black)
+                .frame(height: 34)
+                .padding(.horizontal, 12)
+                .background(HimaTheme.amber)
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            }
+        }
+        .padding(14)
+        .himaCard(cornerRadius: 16)
+    }
+
+    private var liveLogCard: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("PROTOCOLO EN VIVO")
+                    .font(.caption2.bold())
+                    .foregroundStyle(HimaTheme.textSecondary)
+                Spacer()
+                Button("Ver todo") { showProtocolSettings = true }
+                    .font(.caption2.bold())
+                    .foregroundStyle(HimaTheme.amber)
+            }
+            ForEach(mgr.eventLog.prefix(4)) { entry in
+                HStack(alignment: .top, spacing: 6) {
+                    Text(entry.tag)
+                        .font(.system(size: 10, weight: .black, design: .monospaced))
+                        .foregroundStyle(entry.isError ? HimaTheme.alertRed : HimaTheme.amber)
+                        .frame(width: 40, alignment: .leading)
+                    Text(entry.message)
+                        .font(.system(size: 10, design: .monospaced))
+                        .foregroundStyle(entry.isError ? HimaTheme.alertRed : HimaTheme.textPrimary)
+                        .lineLimit(2)
+                    Spacer(minLength: 0)
+                }
+            }
+        }
+        .padding(12)
+        .himaCard(cornerRadius: 14)
     }
 
     private var isOverspeeding: Bool {
@@ -344,16 +494,20 @@ struct TripperDashView: View {
     private var connectionStatusCard: some View {
         HStack(spacing: 12) {
             Circle()
-                .fill(appState.tripperManager.connectionState.badgeColor)
+                .fill(mgr.connectionState.badgeColor)
                 .frame(width: 12, height: 12)
             VStack(alignment: .leading, spacing: 2) {
-                Text(appState.tripperManager.connectionState.displayText)
+                Text(mgr.connectionState.displayText)
                     .font(.subheadline.bold())
                     .foregroundStyle(HimaTheme.textPrimary)
-                Text("IP \(appState.tripperManager.config.dashIP) • UDP \(appState.tripperManager.config.controlPort)/\(appState.tripperManager.config.videoPort) • Wi-Fi \(appState.tripperManager.isWiFiAvailable ? "OK" : "Off")")
-                    .font(.caption)
+                    .lineLimit(2)
+                Text("TX :\(mgr.config.controlTxPort) • RX :\(mgr.config.controlRxPort) • RTP :\(mgr.config.videoPort) • Wi-Fi \(wifiStatusText)")
+                    .font(.caption2)
                     .foregroundStyle(HimaTheme.textSecondary)
-                if appState.tripperManager.config.keepAliveWhenLocked {
+                Text("Auth: \(mgr.lastHandshakeStatus)\(mgr.config.dashSSID.isEmpty ? "" : " • \(mgr.config.dashSSID)")")
+                    .font(.caption2)
+                    .foregroundStyle(HimaTheme.textSecondary)
+                if mgr.config.keepAliveWhenLocked {
                     Text("🔒 Proyección continua con pantalla bloqueada activa")
                         .font(.caption2.bold())
                         .foregroundStyle(HimaTheme.safeGreen)
@@ -368,6 +522,12 @@ struct TripperDashView: View {
         }
         .padding(14)
         .himaCard(cornerRadius: 16)
+    }
+
+    private var wifiStatusText: String {
+        guard mgr.isWiFiAvailable else { return "Off" }
+        if let ip = mgr.wifiLocalIP { return ip }
+        return "OK"
     }
 
     private func joystickButton(icon: String, label: String, event: DashJoystickEvent) -> some View {
@@ -391,14 +551,16 @@ struct TripperDashView: View {
     private func metricBox(title: String, value: String, color: Color) -> some View {
         VStack(spacing: 4) {
             Text(value)
-                .font(.system(size: 20, weight: .black, design: .monospaced))
+                .font(.system(size: 18, weight: .black, design: .monospaced))
                 .foregroundStyle(color)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
             Text(title)
-                .font(.caption2.bold())
+                .font(.system(size: 9.5, weight: .bold))
                 .foregroundStyle(HimaTheme.textSecondary)
         }
         .frame(maxWidth: .infinity)
-        .padding(.vertical, 12)
+        .padding(.vertical, 10)
         .himaCard(cornerRadius: 14)
     }
 }

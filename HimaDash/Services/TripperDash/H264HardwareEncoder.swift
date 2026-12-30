@@ -3,7 +3,8 @@ import VideoToolbox
 import CoreMedia
 import CoreVideo
 
-/// Hardware-accelerated H.264 Baseline encoder using Apple VideoToolbox for ultra-low power & latency.
+/// Hardware-accelerated H.264 Baseline Level 4.1 encoder using Apple VideoToolbox.
+/// Tuned for the Royal Enfield Tripper Dash software H.264 decoder (CAVLC, no B-frames, 1s GOP).
 final class H264HardwareEncoder {
     typealias EncodedCallback = (_ nalUnits: [Data], _ isKeyframe: Bool, _ sps: Data?, _ pps: Data?) -> Void
 
@@ -14,12 +15,14 @@ final class H264HardwareEncoder {
     private let bitrateKbps: Int
     private let onEncoded: EncodedCallback
     private var frameCounter: Int64 = 0
+    private var lastSPS: Data?
+    private var lastPPS: Data?
 
     init(width: Int, height: Int, fps: Int, bitrateKbps: Int, onEncoded: @escaping EncodedCallback) {
         self.width = Int32(max(160, width))
         self.height = Int32(max(160, height))
         self.fps = max(1, min(30, fps))
-        self.bitrateKbps = max(200, min(4000, bitrateKbps))
+        self.bitrateKbps = max(180, min(2000, bitrateKbps))
         self.onEncoded = onEncoded
     }
 
@@ -33,17 +36,20 @@ final class H264HardwareEncoder {
         var newSession: VTCompressionSession?
         let refCon = Unmanaged.passUnretained(self).toOpaque()
 
+        let imageAttrs: [String: Any] = [
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+            kCVPixelBufferWidthKey as String: width,
+            kCVPixelBufferHeightKey as String: height,
+            kCVPixelBufferIOSurfacePropertiesKey as String: [String: Any]()
+        ]
+
         let status = VTCompressionSessionCreate(
             allocator: kCFAllocatorDefault,
             width: width,
             height: height,
             codecType: kCMVideoCodecType_H264,
             encoderSpecification: nil,
-            imageBufferAttributes: [
-                kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
-                kCVPixelBufferWidthKey as String: width,
-                kCVPixelBufferHeightKey as String: height
-            ] as CFDictionary,
+            imageBufferAttributes: imageAttrs as CFDictionary,
             compressedDataAllocator: nil,
             outputCallback: Self.outputCallback,
             refcon: refCon,
@@ -55,13 +61,15 @@ final class H264HardwareEncoder {
         }
 
         VTSessionSetProperty(s, key: kVTCompressionPropertyKey_RealTime, value: kCFBooleanTrue)
-        VTSessionSetProperty(s, key: kVTCompressionPropertyKey_ProfileLevel, value: kVTProfileLevel_H264_Baseline_AutoLevel)
+        VTSessionSetProperty(s, key: kVTCompressionPropertyKey_ProfileLevel, value: kVTProfileLevel_H264_Baseline_4_1)
+        VTSessionSetProperty(s, key: kVTCompressionPropertyKey_H264EntropyMode, value: kVTH264EntropyMode_CAVLC)
         VTSessionSetProperty(s, key: kVTCompressionPropertyKey_AllowFrameReordering, value: kCFBooleanFalse)
-        VTSessionSetProperty(s, key: kVTCompressionPropertyKey_MaxFrameDelayCount, value: NSNumber(value: 1))
+        VTSessionSetProperty(s, key: kVTCompressionPropertyKey_MaxFrameDelayCount, value: NSNumber(value: 0))
         VTSessionSetProperty(s, key: kVTCompressionPropertyKey_ExpectedFrameRate, value: NSNumber(value: fps))
-        VTSessionSetProperty(s, key: kVTCompressionPropertyKey_MaxKeyFrameInterval, value: NSNumber(value: fps * 2))
+        VTSessionSetProperty(s, key: kVTCompressionPropertyKey_MaxKeyFrameInterval, value: NSNumber(value: fps))
+        VTSessionSetProperty(s, key: kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration, value: NSNumber(value: 1.0))
         VTSessionSetProperty(s, key: kVTCompressionPropertyKey_AverageBitRate, value: NSNumber(value: bitrateKbps * 1000))
-        let bytesPerSec = Int((Double(bitrateKbps) * 1000.0 / 8.0) * 1.4)
+        let bytesPerSec = Int((Double(bitrateKbps) * 1000.0 / 8.0) * 1.25)
         VTSessionSetProperty(s, key: kVTCompressionPropertyKey_DataRateLimits, value: [bytesPerSec, 1] as CFArray)
 
         let prep = VTCompressionSessionPrepareToEncodeFrames(s)
@@ -72,16 +80,19 @@ final class H264HardwareEncoder {
 
         session = s
         frameCounter = 0
+        lastSPS = nil
+        lastPPS = nil
         return true
     }
 
     func encode(pixelBuffer: CVPixelBuffer, forceKeyframe: Bool = false) {
         guard let session else { return }
         let pts = CMTime(value: frameCounter, timescale: CMTimeScale(fps))
+        let shouldForceIDR = forceKeyframe || frameCounter == 0
         frameCounter += 1
 
         var frameProps: [CFString: Any]?
-        if forceKeyframe || frameCounter == 1 {
+        if shouldForceIDR {
             frameProps = [kVTEncodeFrameOptionKey_ForceKeyFrame: kCFBooleanTrue as Any]
         }
 
@@ -118,6 +129,8 @@ final class H264HardwareEncoder {
             VTCompressionSessionInvalidate(session)
             self.session = nil
         }
+        lastSPS = nil
+        lastPPS = nil
     }
 
     private static let outputCallback: VTCompressionOutputCallback = { refCon, _, status, _, sampleBuffer in
@@ -140,11 +153,13 @@ final class H264HardwareEncoder {
             isKeyframe = !notSync
         }
 
-        var spsData: Data?
-        var ppsData: Data?
-        if isKeyframe, let formatDesc = CMSampleBufferGetFormatDescription(sampleBuffer) {
-            spsData = extractParameterSet(from: formatDesc, index: 0)
-            ppsData = extractParameterSet(from: formatDesc, index: 1)
+        if let formatDesc = CMSampleBufferGetFormatDescription(sampleBuffer) {
+            if let sps = extractParameterSet(from: formatDesc, index: 0) {
+                lastSPS = sps
+            }
+            if let pps = extractParameterSet(from: formatDesc, index: 1) {
+                lastPPS = pps
+            }
         }
 
         guard let dataBuffer = CMSampleBufferGetDataBuffer(sampleBuffer) else { return }
@@ -171,13 +186,25 @@ final class H264HardwareEncoder {
             guard nalLen > 0, offset + nalLen <= totalLength else { break }
 
             let nalBytes = Data(bytes: ptr.advanced(by: offset), count: nalLen)
+            if let header = nalBytes.first {
+                let nalType = header & 0x1F
+                // Strip SEI (6) and AUD (9) NALs; packetizer handles SPS/PPS bundling.
+                if nalType == 6 || nalType == 9 {
+                    offset += nalLen
+                    continue
+                }
+                if nalType == 5 {
+                    isKeyframe = true
+                }
+            }
             nals.append(nalBytes)
             offset += nalLen
         }
 
-        if !nals.isEmpty {
-            onEncoded(nals, isKeyframe, spsData, ppsData)
-        }
+        guard !nals.isEmpty else { return }
+        let spsOut = isKeyframe ? lastSPS : nil
+        let ppsOut = isKeyframe ? lastPPS : nil
+        onEncoded(nals, isKeyframe, spsOut, ppsOut)
     }
 
     private func extractParameterSet(from formatDesc: CMFormatDescription, index: Int) -> Data? {
