@@ -1,0 +1,66 @@
+{
+  "name": "HimaDash Source",
+  "identifier": "com.himadash.source",
+  "sourceURL": "https://raw.githubusercontent.com/fmederos1989/HimaDash/main/apps.json",
+  "subtitle": "Navegador, radares y Tripper Dash para Royal Enfield Himalayan 450",
+  "description": "Repositorio oficial de HimaDash para instalar y actualizar la app desde SideStore o AltStore con un solo toque, sin perder rutas, radares ni configuraciones.",
+  "iconURL": "https://raw.githubusercontent.com/fmederos1989/HimaDash/main/HimaDash/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png",
+  "headerURL": "https://raw.githubusercontent.com/fmederos1989/HimaDash/main/HimaDash/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png",
+  "website": "https://github.com/fmederos1989/HimaDash",
+  "tintColor": "#D9A441",
+  "featuredApps": [
+    "com.himadash.app"
+  ],
+  "apps": [
+    {
+      "name": "HimaDash",
+      "bundleIdentifier": "com.himadash.app",
+      "developerName": "fmederos1989",
+      "subtitle": "Navegación, radares y proyección Tripper Dash",
+      "localizedDescription": "Compañera nativa iOS para la Royal Enfield Himalayan 450: proyección K1G/H.264 en el tablero Tripper Dash, alertas de radares por voz, grabación de rutas GPX, clima, SOS y registro de mantenimiento y combustible.",
+      "iconURL": "https://raw.githubusercontent.com/fmederos1989/HimaDash/main/HimaDash/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png",
+      "tintColor": "#D9A441",
+      "category": "utilities",
+      "version": "1.0.25",
+      "versionDate": "2026-12-30T12:55:05Z",
+      "versionDescription": "- Add SideStore/AltStore auto-update source, GitHub Releases publishing, and in-app updater\n- Fix wake-lock, joystick, radar/nav accuracy, voice, radar-only rim, and full QA hardening\n- Fix Tripper Dash HUD overlay: hide native bubble, fix inverted OSM map, align circular bezel\n- Fix Tripper Dash K1G protocol, RSA handshake, BSD UDP, and H.264/RTP bundling\n- Fix FuelLogEntry SwiftData init ordering before self access\n- Fix Xcode compile error on recorder bindings and async lock warning\n- Add full-tank km/L tracking and auto-calculate liters from total cost\n- Add current fuel price config, auto-calc and fill-up history",
+      "downloadURL": "https://github.com/fmederos1989/HimaDash/releases/download/v1.0.25/HimaDash-1.0.25.ipa",
+      "size": 1612965,
+      "versions": [
+        {
+          "version": "1.0.25",
+          "buildVersion": "25",
+          "date": "2026-12-30T12:55:05Z",
+          "localizedDescription": "- Add SideStore/AltStore auto-update source, GitHub Releases publishing, and in-app updater\n- Fix wake-lock, joystick, radar/nav accuracy, voice, radar-only rim, and full QA hardening\n- Fix Tripper Dash HUD overlay: hide native bubble, fix inverted OSM map, align circular bezel\n- Fix Tripper Dash K1G protocol, RSA handshake, BSD UDP, and H.264/RTP bundling\n- Fix FuelLogEntry SwiftData init ordering before self access\n- Fix Xcode compile error on recorder bindings and async lock warning\n- Add full-tank km/L tracking and auto-calculate liters from total cost\n- Add current fuel price config, auto-calc and fill-up history",
+          "downloadURL": "https://github.com/fmederos1989/HimaDash/releases/download/v1.0.25/HimaDash-1.0.25.ipa",
+          "size": 1612965,
+          "sha256": "8e61aff5b3b0ca31ca92d52ea88bd155222d21c2ec88428b3931c2cf1ee6a7cc",
+          "minOSVersion": "17.0"
+        }
+      ],
+      "appPermissions": {
+        "entitlements": [],
+        "privacy": {
+          "NSAppleMusicUsageDescription": "HimaDash ofrece controles grandes de reproducción (play/pausa/siguiente) aptos para usar con guantes mientras navegás.",
+          "NSLocalNetworkUsageDescription": "HimaDash se conecta por Wi-Fi local al Tripper Dash de tu Himalayan 450 (192.168.1.1, puertos UDP 2000/2002/5000) para autenticar, proyectar el mapa de navegación y recibir eventos del joystick.",
+          "NSLocationAlwaysAndWhenInUseUsageDescription": "HimaDash usa ubicación en segundo plano para seguir grabando tus rutas, darte alertas de radares y mantener la navegación en el Tripper Dash con la pantalla bloqueada.",
+          "NSLocationWhenInUseUsageDescription": "HimaDash necesita tu ubicación GPS para navegar, alertarte de radares cercanos y grabar tus rutas en la Himalayan 450.",
+          "NSMotionUsageDescription": "HimaDash usa los sensores de movimiento de forma opcional para detectar posibles caídas en ruta y activar una alerta SOS con tu ubicación."
+        }
+      }
+    }
+  ],
+  "news": [
+    {
+      "title": "HimaDash 1.0.25",
+      "identifier": "himadash-1.0.25-b25",
+      "caption": "Add SideStore/AltStore auto-update source, GitHub Releases publishing, and in-app updater",
+      "date": "2026-12-30T12:55:05Z",
+      "tintColor": "#D9A441",
+      "imageURL": "https://raw.githubusercontent.com/fmederos1989/HimaDash/main/HimaDash/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png",
+      "notify": true,
+      "url": "https://github.com/fmederos1989/HimaDash/releases/tag/v1.0.25",
+      "appID": "com.himadash.app"
+    }
+  ]
+}
