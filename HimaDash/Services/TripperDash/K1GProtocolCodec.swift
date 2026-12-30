@@ -135,6 +135,10 @@ enum K1GProtocolCodec {
     /// Magic marker: "K1G " (0x4B 0x31 0x47 0x20)
     static let magic: [UInt8] = [0x4B, 0x31, 0x47, 0x20]
 
+    static let maneuverNone: UInt8 = 0xFF
+    static let maneuverArrivalPin: UInt8 = 0x3C
+    static let nextManeuverNone: UInt8 = 0xFF
+
     /// 12-byte fixed header between `seg_count` and the rolling sequence byte.
     static let fixedHeader: [UInt8] = [
         0x00, 0x00, 0x00, 0x00,
@@ -152,11 +156,10 @@ enum K1GProtocolCodec {
         "06080001050610000139060300015506040001A2060F0001AA0601000101" +
         "054C000113052D00020000051B0001190521000132054D000132"
 
-    private static let routeCardPrefixHex = "007E001100000000020100054B31472000"
+    private static let routeCardPrefixHex = "007E001000000000020100054B31472000"
     private static let routeCardSuffixHex =
         "050200013C" +
-        "0503000134" +
-        "05050002000A" +
+        "05030001FF" +
         "0506000130" +
         "0507000130" +
         "0508000430333033" +
@@ -352,6 +355,7 @@ enum K1GProtocolCodec {
         title: String,
         projectionOn: Bool,
         maneuverCode: UInt8 = 0x3C,
+        nextManeuverCode: UInt8 = K1GProtocolCodec.nextManeuverNone,
         distanceToTurnMeters: Double = 0,
         totalDistanceMeters: Double = 0,
         remainingSeconds: TimeInterval = 0,
@@ -375,6 +379,7 @@ enum K1GProtocolCodec {
 
         // Patch suffix fields searching from the end so title bytes can never collide with TLV tags.
         patchTLVByte(&packet, type: 0x05, sub: 0x02, value: maneuverCode, fromEnd: true)
+        patchTLVByte(&packet, type: 0x05, sub: 0x03, value: nextManeuverCode, fromEnd: true)
         patchTLVByte(&packet, type: 0x05, sub: 0x06, value: primary.unit, fromEnd: true)
         patchTLVUInt16BE(&packet, type: 0x05, sub: 0x09, value: total.value, fromEnd: true)
         patchTLVByte(&packet, type: 0x05, sub: 0x46, value: total.unit, fromEnd: true)
@@ -405,6 +410,7 @@ enum K1GProtocolCodec {
 
     static func buildActiveNavPacket(
         maneuverCode: UInt8,
+        nextManeuverCode: UInt8 = K1GProtocolCodec.nextManeuverNone,
         distanceToTurnMeters: Double,
         totalDistanceMeters: Double,
         roadName: String = "",
@@ -423,6 +429,7 @@ enum K1GProtocolCodec {
         appendUInt16BE(primary.value, to: &primaryBytes)
 
         tlvs.append(K1GTLV(type: 0x05, sub: 0x02, value: Data([maneuverCode])))
+        tlvs.append(K1GTLV(type: 0x05, sub: 0x03, value: Data([nextManeuverCode])))
         tlvs.append(K1GTLV(type: 0x05, sub: 0x04, value: primaryBytes))
         tlvs.append(K1GTLV(type: 0x05, sub: 0x06, value: Data([primary.unit])))
 

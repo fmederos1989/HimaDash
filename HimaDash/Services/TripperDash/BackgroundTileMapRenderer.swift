@@ -49,13 +49,17 @@ final class BackgroundTileMapRenderer {
         ctx.setFillColor(UIColor(hex: "#0A0E14").cgColor)
         ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
 
+        // Flip CoreGraphics bottom-left origin to top-left UIKit/OSM coordinates (Y grows downward)
+        ctx.translateBy(x: 0, y: CGFloat(h))
+        ctx.scaleBy(x: 1, y: -1)
+
         let z = max(11, min(17, zoom))
         let centerWorld = Self.latLonToWorldPixel(lat: center.latitude, lon: center.longitude, zoom: z)
         let centerTileX = Int(floor(centerWorld.x / Double(tileSize)))
         let centerTileY = Int(floor(centerWorld.y / Double(tileSize)))
 
         let focalX = CGFloat(w) * 0.5
-        let focalY = CGFloat(h) * 0.62
+        let focalY = CGFloat(h) * 0.58
 
         // Rotate Heading-Up around focal point
         ctx.saveGState()

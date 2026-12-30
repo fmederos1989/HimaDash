@@ -57,6 +57,7 @@ struct TripperDashConfig: Codable, Equatable {
     var autoConnect: Bool = false
     var keepScreenAwake: Bool = false
     var keepAliveWhenLocked: Bool = true
+    var hideNativeManeuverBubble: Bool = true
 
     private static let storageKey = "com.himadash.tripperDashConfig.v2"
 
@@ -79,6 +80,7 @@ struct TripperDashConfig: Codable, Equatable {
         autoConnect = try c.decodeIfPresent(Bool.self, forKey: .autoConnect) ?? false
         keepScreenAwake = try c.decodeIfPresent(Bool.self, forKey: .keepScreenAwake) ?? false
         keepAliveWhenLocked = try c.decodeIfPresent(Bool.self, forKey: .keepAliveWhenLocked) ?? true
+        hideNativeManeuverBubble = try c.decodeIfPresent(Bool.self, forKey: .hideNativeManeuverBubble) ?? true
     }
 
     static func load() -> TripperDashConfig {

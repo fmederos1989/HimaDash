@@ -126,25 +126,28 @@ final class TripperProtocolTests: XCTestCase {
         let card = K1GProtocolCodec.buildRouteCard(
             title: "Punta del Este",
             projectionOn: true,
-            maneuverCode: ManeuverType.turnRight.k1gCode,
+            maneuverCode: K1GProtocolCodec.maneuverNone,
             distanceToTurnMeters: 350,
             totalDistanceMeters: 2300,
             remainingSeconds: 1800
         )
         XCTAssertEqual(Int(card[0]) << 8 | Int(card[1]), card.count)
-        XCTAssertEqual(Int(card[2]) << 8 | Int(card[3]), 0x11)
+        XCTAssertEqual(Int(card[2]) << 8 | Int(card[3]), 0x10)
         XCTAssertNotNil(card.range(of: Data([0x06, 0x05, 0x00, 0x01, 0x55]))) // projection ON
-        XCTAssertNotNil(card.range(of: Data([0x05, 0x02, 0x00, 0x01, 0x15]))) // turn right
+        XCTAssertNotNil(card.range(of: Data([0x05, 0x02, 0x00, 0x01, 0xFF]))) // hide native bubble
+        XCTAssertNotNil(card.range(of: Data([0x05, 0x03, 0x00, 0x01, 0xFF]))) // no ghost roundabout
+        XCTAssertNil(card.range(of: Data([0x05, 0x05, 0x00, 0x02])))          // no fake secondary distance
 
         let active = K1GProtocolCodec.buildActiveNavPacket(
-            maneuverCode: ManeuverType.straight.k1gCode,
+            maneuverCode: K1GProtocolCodec.maneuverNone,
             distanceToTurnMeters: 500,
             totalDistanceMeters: 2300,
-            roadName: "Av. Italia",
+            roadName: "",
             projectionOn: true
         )
         XCTAssertEqual(Int(active[0]) << 8 | Int(active[1]), active.count)
-        XCTAssertNotNil(active.range(of: Data([0x05, 0x02, 0x00, 0x01, 0x09]))) // straight
+        XCTAssertNotNil(active.range(of: Data([0x05, 0x02, 0x00, 0x01, 0xFF]))) // hide native bubble
+        XCTAssertNotNil(active.range(of: Data([0x05, 0x03, 0x00, 0x01, 0xFF]))) // no next maneuver
         XCTAssertNotNil(active.range(of: Data([0x05, 0x04, 0x00, 0x02, 0x01, 0xF4]))) // 500 m
         XCTAssertNotNil(active.range(of: Data([0x05, 0x06, 0x00, 0x01, 0x30]))) // meters
         XCTAssertNotNil(active.range(of: Data([0x05, 0x09, 0x00, 0x02, 0x00, 0x17]))) // 23 = 2.3 km

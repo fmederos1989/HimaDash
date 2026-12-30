@@ -470,15 +470,20 @@ final class TripperDashManager: ObservableObject {
         let entryCardOff = K1GProtocolCodec.buildRouteCard(
             title: routeTitle,
             projectionOn: false,
-            maneuverCode: navState.isNavigating ? navState.maneuver.k1gCode : 0x3C,
+            maneuverCode: K1GProtocolCodec.maneuverArrivalPin,
+            nextManeuverCode: K1GProtocolCodec.nextManeuverNone,
             distanceToTurnMeters: navState.distanceToNextTurnMeters,
             totalDistanceMeters: navState.remainingDistanceMeters,
             remainingSeconds: navState.remainingTimeSeconds
         )
+        let entryOnManeuver: UInt8 = config.hideNativeManeuverBubble
+            ? K1GProtocolCodec.maneuverNone
+            : (navState.isNavigating ? navState.maneuver.k1gCode : K1GProtocolCodec.maneuverArrivalPin)
         let entryCardOn = K1GProtocolCodec.buildRouteCard(
             title: routeTitle,
             projectionOn: true,
-            maneuverCode: navState.isNavigating ? navState.maneuver.k1gCode : 0x3C,
+            maneuverCode: entryOnManeuver,
+            nextManeuverCode: K1GProtocolCodec.nextManeuverNone,
             distanceToTurnMeters: navState.distanceToNextTurnMeters,
             totalDistanceMeters: navState.remainingDistanceMeters,
             remainingSeconds: navState.remainingTimeSeconds
@@ -672,6 +677,7 @@ final class TripperDashManager: ObservableObject {
         var state = stateProvider?() ?? NavigationDisplayState()
         state.displayMode = displayMode
         state.mapZoomSpanLevel = mapZoomSpanLevel
+        state.suppressLocalTurnCard = !config.hideNativeManeuverBubble
 
         let mapSnap: UIImage?
         if displayMode == .map3D {
@@ -721,12 +727,15 @@ final class TripperDashManager: ObservableObject {
         )
 
         // 1 Hz route-card keep-alive (0x007E, projectionOn=true) prevents ~15-20s dash watchdog timeout.
-        let maneuverCode: UInt8 = state.isNavigating ? state.maneuver.k1gCode : 0x3C
+        let dashManeuverCode: UInt8 = config.hideNativeManeuverBubble
+            ? K1GProtocolCodec.maneuverNone
+            : (state.isNavigating ? state.maneuver.k1gCode : K1GProtocolCodec.maneuverArrivalPin)
         socket.sendControl(
             K1GProtocolCodec.buildRouteCard(
                 title: activeRouteTitle(from: state),
                 projectionOn: true,
-                maneuverCode: maneuverCode,
+                maneuverCode: dashManeuverCode,
+                nextManeuverCode: K1GProtocolCodec.nextManeuverNone,
                 distanceToTurnMeters: state.isNavigating ? state.distanceToNextTurnMeters : 0,
                 totalDistanceMeters: state.isNavigating ? state.remainingDistanceMeters : 0,
                 remainingSeconds: state.isNavigating ? state.remainingTimeSeconds : 0
@@ -736,10 +745,11 @@ final class TripperDashManager: ObservableObject {
         // 1 Hz active-nav instruction bubble TLV
         socket.sendControl(
             K1GProtocolCodec.buildActiveNavPacket(
-                maneuverCode: maneuverCode,
+                maneuverCode: dashManeuverCode,
+                nextManeuverCode: K1GProtocolCodec.nextManeuverNone,
                 distanceToTurnMeters: state.isNavigating ? state.distanceToNextTurnMeters : 0,
                 totalDistanceMeters: state.isNavigating ? state.remainingDistanceMeters : 0,
-                roadName: state.isNavigating ? state.currentStreetName : "",
+                roadName: config.hideNativeManeuverBubble ? "" : (state.isNavigating ? state.currentStreetName : ""),
                 projectionOn: true
             )
         )

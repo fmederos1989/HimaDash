@@ -62,10 +62,11 @@ final class TripperDashRenderer {
                 ctx.setStrokeColor(rimColor.cgColor)
                 ctx.setLineWidth(rimWidth)
                 ctx.setLineCap(.round)
-                // Upper semicircle centered on the 4" TFT circle
-                let arcCenter = CGPoint(x: rect.width * 0.5, y: rect.height)
-                let arcRadius = min(rect.width * 0.5, rect.height) - rimWidth * 0.5 - 2
-                ctx.addArc(center: arcCenter, radius: arcRadius, startAngle: .pi, endAngle: 0, clockwise: false)
+                // Upper dome arc centered on the real 526px circular glass (center = (263, 263), R = 263)
+                let arcCenter = CGPoint(x: rect.width * 0.5, y: rect.width * 0.5)
+                let arcRadius = rect.width * 0.5 - rimWidth * 0.5 - 3
+                let belowHorizon = asin(min(0.95, max(0, (rect.height - arcCenter.y) / arcRadius)))
+                ctx.addArc(center: arcCenter, radius: arcRadius, startAngle: .pi - belowHorizon, endAngle: belowHorizon, clockwise: false)
                 ctx.strokePath()
             }
 
@@ -134,33 +135,36 @@ final class TripperDashRenderer {
 
         let isSplitViewport = rect.width > rect.height
 
-        // Maneuver Banner: minimalist left-docked badge in 526x300 split-screen (keeps central road ahead wide open!)
+        // Maneuver Banner: left-docked badge inside circular glass safe zone (keeps central road ahead wide open!)
         if isSplitViewport {
-            if state.isNavigating {
-                let badgeRect = CGRect(x: 24, y: 148, width: 152, height: 54)
-                drawRoundedPanel(ctx: ctx, rect: badgeRect, fill: HimaTheme.uiBgCard.withAlphaComponent(0.82), stroke: HimaTheme.uiRouteCyan.withAlphaComponent(0.70), radius: 14)
+            if !state.suppressLocalTurnCard {
+                if state.isNavigating {
+                    let badgeRect = CGRect(x: 42, y: 158, width: 154, height: 54)
+                    drawRoundedPanel(ctx: ctx, rect: badgeRect, fill: HimaTheme.uiBgCard.withAlphaComponent(0.84), stroke: HimaTheme.uiRouteCyan.withAlphaComponent(0.70), radius: 14)
 
-                if let icon = UIImage(systemName: state.maneuver.systemImage)?.withTintColor(HimaTheme.uiAmber, renderingMode: .alwaysOriginal) {
-                    icon.draw(in: CGRect(x: badgeRect.minX + 9, y: badgeRect.midY - 13, width: 26, height: 26))
+                    if let icon = UIImage(systemName: state.maneuver.systemImage)?.withTintColor(HimaTheme.uiAmber, renderingMode: .alwaysOriginal) {
+                        icon.draw(in: CGRect(x: badgeRect.minX + 9, y: badgeRect.midY - 13, width: 26, height: 26))
+                    }
+                    let distText = GeoMath.formatDistanceCompact(state.distanceToNextTurnMeters)
+                    drawText(distText, in: CGRect(x: badgeRect.minX + 41, y: badgeRect.minY + 9, width: badgeRect.width - 49, height: 20), font: .systemFont(ofSize: 17, weight: .black), color: .white, align: .left)
+                    let rawSub = state.currentInstruction.isEmpty ? "Continuá" : state.currentInstruction
+                    let subText = cleanTurnInstruction(rawSub)
+                    drawText(subText, in: CGRect(x: badgeRect.minX + 41, y: badgeRect.minY + 30, width: badgeRect.width - 49, height: 16), font: .systemFont(ofSize: 10.5, weight: .semibold), color: HimaTheme.uiRouteCyan, align: .left)
+                } else {
+                    let pillRect = CGRect(x: 46, y: 170, width: 114, height: 30)
+                    drawRoundedPanel(ctx: ctx, rect: pillRect, fill: HimaTheme.uiBgCard.withAlphaComponent(0.80), stroke: HimaTheme.uiAmber.withAlphaComponent(0.55), radius: 12)
+                    drawText("\(GeoMath.cardinalDirection(for: state.courseDegrees)) \(Int(state.courseDegrees))°", in: pillRect.insetBy(dx: 8, dy: 6), font: .systemFont(ofSize: 13, weight: .bold), color: HimaTheme.uiAmber, align: .center)
                 }
-                let distText = GeoMath.formatDistanceCompact(state.distanceToNextTurnMeters)
-                drawText(distText, in: CGRect(x: badgeRect.minX + 41, y: badgeRect.minY + 9, width: badgeRect.width - 49, height: 20), font: .systemFont(ofSize: 17, weight: .black), color: .white, align: .left)
-                let subText = state.currentInstruction.isEmpty ? "Continuá" : state.currentInstruction
-                drawText(subText, in: CGRect(x: badgeRect.minX + 41, y: badgeRect.minY + 30, width: badgeRect.width - 49, height: 16), font: .systemFont(ofSize: 10.5, weight: .semibold), color: HimaTheme.uiRouteCyan, align: .left)
-            } else {
-                let pillRect = CGRect(x: 24, y: 160, width: 114, height: 30)
-                drawRoundedPanel(ctx: ctx, rect: pillRect, fill: HimaTheme.uiBgCard.withAlphaComponent(0.80), stroke: HimaTheme.uiAmber.withAlphaComponent(0.55), radius: 12)
-                drawText("\(GeoMath.cardinalDirection(for: state.courseDegrees)) \(Int(state.courseDegrees))°", in: pillRect.insetBy(dx: 8, dy: 6), font: .systemFont(ofSize: 13, weight: .bold), color: HimaTheme.uiAmber, align: .center)
             }
 
-            // Compact right-docked street maxspeed sign when no radar alert is active
+            // Compact right-docked street maxspeed sign inside circular bezel when no radar alert is active
             if state.activeRadarAlert == nil, let limit = state.speedLimitKmh {
-                drawSpeedLimitSign(ctx: ctx, center: CGPoint(x: rect.maxX - 46, y: 175), radius: 20, limit: limit)
+                drawSpeedLimitSign(ctx: ctx, center: CGPoint(x: rect.maxX - 64, y: 192), radius: 21, limit: limit)
             }
 
-            let stripW = min(rect.width * 0.62, 310)
+            let stripW = min(rect.width * 0.58, 296)
             let stripH: CGFloat = 30
-            let stripRect = CGRect(x: center.x - stripW * 0.5, y: rect.maxY - stripH - 7, width: stripW, height: stripH)
+            let stripRect = CGRect(x: center.x - stripW * 0.5, y: rect.maxY - stripH - 6, width: stripW, height: stripH)
             drawRoundedPanel(ctx: ctx, rect: stripRect, fill: HimaTheme.uiBgCard.withAlphaComponent(0.86), stroke: HimaTheme.uiAmber.withAlphaComponent(0.42), radius: 15)
             let etaPart = state.isNavigating ? "\(GeoMath.formatETA(remainingSeconds: state.remainingTimeSeconds))  •  \(GeoMath.formatDistanceCompact(state.remainingDistanceMeters))" : "ALT \(Int(state.altitudeMeters)) m"
             let radarPart = state.nearestRadarDistanceMeters.map { "  •  R \(GeoMath.formatDistanceCompact($0))" } ?? ""
@@ -552,8 +556,8 @@ final class TripperDashRenderer {
         // (Giros, Brújula y Radar render integrated zero-overlap radar cards)
         if rect.width > rect.height {
             guard displayMode == .map3D else { return }
-            let badgeW: CGFloat = 152
-            let badgeRect = CGRect(x: rect.maxX - badgeW - 24, y: 148, width: badgeW, height: 54)
+            let badgeW: CGFloat = 154
+            let badgeRect = CGRect(x: rect.maxX - badgeW - 42, y: 158, width: badgeW, height: 54)
             drawRoundedPanel(ctx: ctx, rect: badgeRect, fill: ringColor.withAlphaComponent(0.94), stroke: .white.withAlphaComponent(0.9), radius: 16)
             if let limit = alert.speedLimitKmh {
                 drawSpeedLimitSign(ctx: ctx, center: CGPoint(x: badgeRect.maxX - 26, y: badgeRect.midY), radius: 18, limit: limit)

@@ -19,6 +19,7 @@ struct TripperProtocolSettingsView: View {
     @State private var autoConnect = false
     @State private var keepAwake = false
     @State private var keepAliveWhenLocked = true
+    @State private var hideNativeBubble = true
     @State private var isDetectingSSID = false
 
     var body: some View {
@@ -115,6 +116,11 @@ struct TripperProtocolSettingsView: View {
                     Toggle("Mantener vivo con pantalla bloqueada 🔒", isOn: $keepAliveWhenLocked)
                         .tint(HimaTheme.safeGreen)
                     Toggle("Mantener pantalla encendida al proyectar", isOn: $keepAwake)
+                    Toggle("Ocultar burbuja nativa de la moto", isOn: $hideNativeBubble)
+                        .tint(HimaTheme.amber)
+                    Text("Activado deja solo el mapa y las indicaciones limpias de HimaDash (sin la burbuja blanca ni flechas ajenas de la moto). Desactivalo si necesitás usar el zoom con el joystick del manillar en modo mapa.")
+                        .font(.caption2)
+                        .foregroundStyle(HimaTheme.textSecondary)
                     Text("En iOS sideloaded sin entitlement de multicast, el modo Automático prueba Broadcast (192.168.1.255:2000) y cambia solo a Unicast (192.168.1.1:2000) si iOS lo bloquea.")
                         .font(.caption2)
                         .foregroundStyle(HimaTheme.textSecondary)
@@ -221,6 +227,7 @@ struct TripperProtocolSettingsView: View {
                         cfg.autoConnect = autoConnect
                         cfg.keepScreenAwake = keepAwake
                         cfg.keepAliveWhenLocked = keepAliveWhenLocked
+                        cfg.hideNativeManeuverBubble = hideNativeBubble
                         appState.tripperManager.config = cfg
                         appState.tripperManager.applyUpdatedConfig()
                         dismiss()
@@ -246,6 +253,7 @@ struct TripperProtocolSettingsView: View {
                 autoConnect = cfg.autoConnect
                 keepAwake = cfg.keepScreenAwake
                 keepAliveWhenLocked = cfg.keepAliveWhenLocked
+                hideNativeBubble = cfg.hideNativeManeuverBubble
             }
         }
     }
