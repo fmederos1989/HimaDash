@@ -5,9 +5,17 @@ import CoreLocation
 import UniformTypeIdentifiers
 
 struct SearchDestinationSheet: View {
+    enum SearchMode {
+        case destination
+        case addWaypoint
+    }
+
     @EnvironmentObject private var appState: AppState
     @Environment(\.dismiss) private var dismiss
     @Query(sort: \FavoritePlace.createdAt) private var favorites: [FavoritePlace]
+
+    var mode: SearchMode = .destination
+    var startVoiceImmediately: Bool = false
 
     @State private var query: String = ""
     @State private var showGPXImporter = false
@@ -34,7 +42,7 @@ struct SearchDestinationSheet: View {
                     HStack(spacing: 10) {
                         Image(systemName: "magnifyingglass")
                             .foregroundStyle(HimaTheme.amber)
-                        TextField("¿A dónde salimos en la Hima?", text: $query)
+                        TextField(mode == .addWaypoint ? "Buscar parada intermedia…" : "¿A dónde salimos en la Hima?", text: $query)
                             .foregroundStyle(HimaTheme.textPrimary)
                             .autocorrectionDisabled()
                             .focused($isFocused)
@@ -54,10 +62,43 @@ struct SearchDestinationSheet: View {
                                     .foregroundStyle(HimaTheme.textSecondary)
                             }
                         }
+                        Button {
+                            isFocused = false
+                            appState.voiceSearchService.toggleListening()
+                        } label: {
+                            Image(systemName: appState.voiceSearchService.isListening ? "waveform.circle.fill" : "mic.circle.fill")
+                                .font(.title2)
+                                .foregroundStyle(appState.voiceSearchService.isListening ? HimaTheme.alertRed : HimaTheme.amber)
+                        }
                     }
                     .padding(14)
-                    .himaCard(cornerRadius: 16, strokeColor: HimaTheme.amber.opacity(0.6))
+                    .himaCard(cornerRadius: 16, strokeColor: appState.voiceSearchService.isListening ? HimaTheme.alertRed : HimaTheme.amber.opacity(0.6))
                     .padding(.horizontal)
+
+                    if appState.voiceSearchService.isListening {
+                        HStack(spacing: 8) {
+                            Circle().fill(HimaTheme.alertRed).frame(width: 8, height: 8)
+                            Text("Escuchando… decí el destino o tocá el micrófono para frenar")
+                                .font(.caption.bold())
+                                .foregroundStyle(.white)
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(HimaTheme.alertRed.opacity(0.28))
+                        .clipShape(Capsule())
+                        .padding(.horizontal)
+                    }
+
+                    if let voiceErr = appState.voiceSearchService.errorMessage {
+                        Text(voiceErr)
+                            .font(.caption.bold())
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background(HimaTheme.warningOrange.opacity(0.9))
+                            .clipShape(Capsule())
+                            .padding(.horizontal)
+                    }
 
                     if let inlineError {
                         Text(inlineError)
@@ -81,17 +122,29 @@ struct SearchDestinationSheet: View {
                                                 let origin = appState.locationEngine.currentLocation?.coordinate
                                                 let cams = appState.allCamerasSnapshot()
                                                 dismiss()
-                                                Task {
-                                                    await appState.weatherService.refreshDestination(at: fav.coordinate)
-                                                }
-                                                Task {
-                                                    await appState.navigationEngine.calculateRoutes(
-                                                        to: fav.coordinate,
-                                                        name: fav.name,
-                                                        from: origin,
-                                                        cameras: cams,
-                                                        radarEngine: appState.radarEngine
-                                                    )
+                                                if mode == .addWaypoint {
+                                                    Task {
+                                                        await appState.navigationEngine.addWaypoint(
+                                                            RouteWaypoint(name: fav.name, coordinate: fav.coordinate),
+                                                            from: origin,
+                                                            cameras: cams,
+                                                            radarEngine: appState.radarEngine
+                                                        )
+                                                    }
+                                                } else {
+                                                    Task {
+                                                        await appState.weatherService.refreshDestination(at: fav.coordinate)
+                                                    }
+                                                    Task {
+                                                        appState.navigationEngine.waypoints = []
+                                                        await appState.navigationEngine.calculateRoutes(
+                                                            to: fav.coordinate,
+                                                            name: fav.name,
+                                                            from: origin,
+                                                            cameras: cams,
+                                                            radarEngine: appState.radarEngine
+                                                        )
+                                                    }
                                                 }
                                             } label: {
                                                 HStack(spacing: 6) {
@@ -113,40 +166,44 @@ struct SearchDestinationSheet: View {
                                             }
                                         }
 
-                                        Button {
-                                            showAddFavoriteSheet = true
-                                        } label: {
-                                            HStack(spacing: 5) {
-                                                Image(systemName: "plus.circle.fill").foregroundStyle(.black)
-                                                Text("Favorito").font(.caption.bold()).foregroundStyle(.black)
+                                        if mode == .destination {
+                                            Button {
+                                                showAddFavoriteSheet = true
+                                            } label: {
+                                                HStack(spacing: 5) {
+                                                    Image(systemName: "plus.circle.fill").foregroundStyle(.black)
+                                                    Text("Favorito").font(.caption.bold()).foregroundStyle(.black)
+                                                }
+                                                .padding(.horizontal, 12)
+                                                .frame(height: 36)
+                                                .background(HimaTheme.amber)
+                                                .clipShape(Capsule())
                                             }
-                                            .padding(.horizontal, 12)
-                                            .frame(height: 36)
-                                            .background(HimaTheme.amber)
-                                            .clipShape(Capsule())
                                         }
                                     }
                                     .padding(.horizontal)
                                 }
 
-                                // Import GPX Track Button (Wikiloc / WhatsApp Adventure Route!)
-                                Button {
-                                    inlineError = nil
-                                    showGPXImporter = true
-                                } label: {
-                                    HStack(spacing: 10) {
-                                        Image(systemName: "point.topleft.down.curvedto.point.bottomright.up")
-                                            .foregroundStyle(HimaTheme.safeGreen)
-                                        Text("Importar y seguir ruta .GPX (Wikiloc / WhatsApp)")
-                                            .font(.caption.bold())
-                                            .foregroundStyle(.white)
-                                        Spacer()
-                                        Image(systemName: "doc.badge.plus").foregroundStyle(HimaTheme.safeGreen)
+                                if mode == .destination {
+                                    // Import GPX Track Button (Wikiloc / WhatsApp Adventure Route!)
+                                    Button {
+                                        inlineError = nil
+                                        showGPXImporter = true
+                                    } label: {
+                                        HStack(spacing: 10) {
+                                            Image(systemName: "point.topleft.down.curvedto.point.bottomright.up")
+                                                .foregroundStyle(HimaTheme.safeGreen)
+                                            Text("Importar y seguir ruta .GPX (Wikiloc / WhatsApp)")
+                                                .font(.caption.bold())
+                                                .foregroundStyle(.white)
+                                            Spacer()
+                                            Image(systemName: "doc.badge.plus").foregroundStyle(HimaTheme.safeGreen)
+                                        }
+                                        .padding(12)
+                                        .himaCard(cornerRadius: 14, strokeColor: HimaTheme.safeGreen.opacity(0.45))
                                     }
-                                    .padding(12)
-                                    .himaCard(cornerRadius: 14, strokeColor: HimaTheme.safeGreen.opacity(0.45))
+                                    .padding(.horizontal)
                                 }
-                                .padding(.horizontal)
 
                                 // Quick Moto POIs
                                 LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
@@ -156,12 +213,21 @@ struct SearchDestinationSheet: View {
                                             let cams = appState.allCamerasSnapshot()
                                             dismiss()
                                             Task {
-                                                await appState.navigationEngine.searchNearestPOI(
-                                                    query: cat.query,
-                                                    from: origin,
-                                                    cameras: cams,
-                                                    radarEngine: appState.radarEngine
-                                                )
+                                                if mode == .addWaypoint {
+                                                    await appState.navigationEngine.searchNearestPOIForWaypoint(
+                                                        query: cat.query,
+                                                        from: origin,
+                                                        cameras: cams,
+                                                        radarEngine: appState.radarEngine
+                                                    )
+                                                } else {
+                                                    await appState.navigationEngine.searchNearestPOI(
+                                                        query: cat.query,
+                                                        from: origin,
+                                                        cameras: cams,
+                                                        radarEngine: appState.radarEngine
+                                                    )
+                                                }
                                             }
                                         } label: {
                                             VStack(spacing: 8) {
@@ -179,49 +245,52 @@ struct SearchDestinationSheet: View {
                                 }
                                 .padding(.horizontal)
 
-                                // Quick Demo Trip (perfect for testing from Windows/home!)
-                                VStack(alignment: .leading, spacing: 8) {
-                                    Text("RECORRIDO DE PRUEBA")
-                                        .font(.caption.bold())
-                                        .foregroundStyle(HimaTheme.textSecondary)
+                                if mode == .destination {
+                                    // Quick Demo Trip (perfect for testing from Windows/home!)
+                                    VStack(alignment: .leading, spacing: 8) {
+                                        Text("RECORRIDO DE PRUEBA")
+                                            .font(.caption.bold())
+                                            .foregroundStyle(HimaTheme.textSecondary)
 
-                                    Button {
-                                        let origin = appState.locationEngine.currentLocation?.coordinate ?? CLLocationCoordinate2D(latitude: -34.8812, longitude: -56.0772)
-                                        let dest = CLLocationCoordinate2D(latitude: -34.9065, longitude: -56.1997)
-                                        let cams = appState.allCamerasSnapshot()
-                                        dismiss()
-                                        Task {
-                                            await appState.navigationEngine.calculateRoutes(
-                                                to: dest,
-                                                name: "Plaza Independencia (Demo MVD)",
-                                                from: origin,
-                                                cameras: cams,
-                                                radarEngine: appState.radarEngine
-                                            )
-                                        }
-                                    } label: {
-                                        HStack(spacing: 12) {
-                                            Image(systemName: "play.circle.fill")
-                                                .font(.title2)
-                                                .foregroundStyle(HimaTheme.routeCyan)
-                                            VStack(alignment: .leading, spacing: 2) {
-                                                Text("Ruta Demo con Radares (Montevideo)")
-                                                    .font(.subheadline.bold())
-                                                    .foregroundStyle(HimaTheme.textPrimary)
-                                                Text("Probá navegación, voz y Tripper Dash sin la moto")
-                                                    .font(.caption)
+                                        Button {
+                                            let origin = appState.locationEngine.currentLocation?.coordinate ?? CLLocationCoordinate2D(latitude: -34.8812, longitude: -56.0772)
+                                            let dest = CLLocationCoordinate2D(latitude: -34.9065, longitude: -56.1997)
+                                            let cams = appState.allCamerasSnapshot()
+                                            dismiss()
+                                            Task {
+                                                appState.navigationEngine.waypoints = []
+                                                await appState.navigationEngine.calculateRoutes(
+                                                    to: dest,
+                                                    name: "Plaza Independencia (Demo MVD)",
+                                                    from: origin,
+                                                    cameras: cams,
+                                                    radarEngine: appState.radarEngine
+                                                )
+                                            }
+                                        } label: {
+                                            HStack(spacing: 12) {
+                                                Image(systemName: "play.circle.fill")
+                                                    .font(.title2)
+                                                    .foregroundStyle(HimaTheme.routeCyan)
+                                                VStack(alignment: .leading, spacing: 2) {
+                                                    Text("Ruta Demo con Radares (Montevideo)")
+                                                        .font(.subheadline.bold())
+                                                        .foregroundStyle(HimaTheme.textPrimary)
+                                                    Text("Probá navegación, voz y Tripper Dash sin la moto")
+                                                        .font(.caption)
+                                                        .foregroundStyle(HimaTheme.textSecondary)
+                                                }
+                                                Spacer()
+                                                Image(systemName: "chevron.right")
                                                     .foregroundStyle(HimaTheme.textSecondary)
                                             }
-                                            Spacer()
-                                            Image(systemName: "chevron.right")
-                                                .foregroundStyle(HimaTheme.textSecondary)
+                                            .padding(14)
+                                            .himaCard(cornerRadius: 16, strokeColor: HimaTheme.routeCyan.opacity(0.45))
                                         }
-                                        .padding(14)
-                                        .himaCard(cornerRadius: 16, strokeColor: HimaTheme.routeCyan.opacity(0.45))
                                     }
+                                    .padding(.horizontal)
+                                    .padding(.top, 8)
                                 }
-                                .padding(.horizontal)
-                                .padding(.top, 8)
                             }
                             .padding(.bottom, 16)
                         }
@@ -233,18 +302,27 @@ struct SearchDestinationSheet: View {
                                 let cams = appState.allCamerasSnapshot()
                                 dismiss()
                                 Task {
-                                    await appState.navigationEngine.resolveCompletion(
-                                        completion,
-                                        from: origin,
-                                        cameras: cams,
-                                        radarEngine: appState.radarEngine
-                                    )
+                                    if mode == .addWaypoint {
+                                        await appState.navigationEngine.resolveCompletionForWaypoint(
+                                            completion,
+                                            from: origin,
+                                            cameras: cams,
+                                            radarEngine: appState.radarEngine
+                                        )
+                                    } else {
+                                        await appState.navigationEngine.resolveCompletion(
+                                            completion,
+                                            from: origin,
+                                            cameras: cams,
+                                            radarEngine: appState.radarEngine
+                                        )
+                                    }
                                 }
                             } label: {
                                 HStack(spacing: 12) {
-                                    Image(systemName: "mappin.circle.fill")
+                                    Image(systemName: mode == .addWaypoint ? "flag.fill" : "mappin.circle.fill")
                                         .font(.title3)
-                                        .foregroundStyle(HimaTheme.amber)
+                                        .foregroundStyle(mode == .addWaypoint ? HimaTheme.routeCyan : HimaTheme.amber)
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(completion.title)
                                             .font(.subheadline.bold())
@@ -266,13 +344,28 @@ struct SearchDestinationSheet: View {
                 }
                 .padding(.top, 10)
             }
-            .navigationTitle("Buscar destino")
+            .navigationTitle(mode == .addWaypoint ? "Agregar parada intermedia" : "Buscar destino")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cerrar") { dismiss() }
                         .foregroundStyle(HimaTheme.amber)
                 }
+            }
+            .onChange(of: appState.voiceSearchService.transcript) { _, newText in
+                if !newText.isEmpty {
+                    query = newText
+                }
+            }
+            .onAppear {
+                if startVoiceImmediately {
+                    Task {
+                        await appState.voiceSearchService.startListening()
+                    }
+                }
+            }
+            .onDisappear {
+                appState.voiceSearchService.stopListening(emitFinal: false)
             }
             .sheet(isPresented: $showAddFavoriteSheet) {
                 AddFavoritePlaceSheet()

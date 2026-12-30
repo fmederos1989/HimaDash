@@ -8,14 +8,35 @@ struct NavigationTabView: View {
     @Environment(\.modelContext) private var modelContext
     @Query private var cameras: [SpeedCamera]
     @Query(sort: \FavoritePlace.createdAt) private var favorites: [FavoritePlace]
+    @Query(sort: \FuelLogEntry.date, order: .reverse) private var fuelLogs: [FuelLogEntry]
 
     @State private var showSearchSheet = false
+    @State private var showVoiceSearchSheet = false
+    @State private var showAddWaypointSheet = false
     @State private var showSaveFavoriteSheet = false
+    @State private var droppedPinCoord: CLLocationCoordinate2D?
+    @State private var droppedPinTitle: String = "Punto seleccionado"
+    @State private var showDroppedPinFavoriteSheet = false
     @State private var recenterToken = 0
     @State private var isMapFollowingUser = true
     @State private var showSaveRouteAlert = false
     @State private var pendingRouteName = ""
     @State private var pendingTerrain: TerrainTag = .ruta
+
+    private var pillBackground: Color {
+        appState.isDaySunModeActive ? Color.white.opacity(0.92) : Color.black.opacity(0.68)
+    }
+
+    private var pillForeground: Color {
+        appState.isDaySunModeActive ? .black : .white
+    }
+
+    private var stitchedCoordinates: [CLLocationCoordinate2D] {
+        if appState.navigationEngine.isNavigating {
+            return appState.navigationEngine.activeRouteCoordinates
+        }
+        return appState.navigationEngine.selectedOption?.coordinates ?? []
+    }
 
     var body: some View {
         ZStack {
@@ -30,6 +51,10 @@ struct NavigationTabView: View {
                 activeRoute: appState.navigationEngine.activeRoute,
                 routeGeneration: appState.navigationEngine.routeGeneration,
                 gpxCoordinates: appState.navigationEngine.activeGPXCoordinates,
+                stitchedRouteCoordinates: stitchedCoordinates,
+                waypoints: appState.navigationEngine.waypoints,
+                droppedPinCoordinate: droppedPinCoord,
+                isDaySunMode: appState.isDaySunModeActive,
                 alternateOptions: appState.navigationEngine.routeOptions,
                 selectedOptionID: appState.navigationEngine.selectedOptionID,
                 cameras: cameras,
@@ -44,6 +69,9 @@ struct NavigationTabView: View {
                 },
                 onSnapshotCaptured: { img in
                     appState.lastMapSnapshot = img
+                },
+                onMapLongPress: { coord in
+                    handleMapLongPress(coord)
                 }
             )
             .ignoresSafeArea(edges: .top)
@@ -54,25 +82,45 @@ struct NavigationTabView: View {
                     .padding(.horizontal, 12)
                     .padding(.top, 8)
 
-                // Weather & Wind Chip + Active Section Radar Pill
-                HStack(spacing: 8) {
+                // Weather, Lean Telemetry, Day Sun & Utility Controls
+                HStack(spacing: 6) {
                     if let wx = appState.weatherService.currentWeather {
-                        HStack(spacing: 5) {
+                        HStack(spacing: 4) {
                             Image(systemName: wx.symbolName)
                                 .foregroundStyle(HimaTheme.amber)
-                            Text("\(Int(wx.temperatureC.rounded()))°C • \(Int(wx.windSpeedKmh.rounded())) km/h")
+                            Text("\(Int(wx.temperatureC.rounded()))° • \(Int(wx.windSpeedKmh.rounded())) km/h")
                                 .font(.caption2.bold())
-                                .foregroundStyle(.white)
+                                .foregroundStyle(pillForeground)
                             if wx.precipitationProbability >= 25 {
-                                Text("• \(wx.precipitationProbability)% 💧")
+                                Text("\(wx.precipitationProbability)%")
                                     .font(.caption2.bold())
-                                    .foregroundStyle(HimaTheme.routeCyan)
+                                    .foregroundStyle(appState.isDaySunModeActive ? .blue : HimaTheme.routeCyan)
                             }
                         }
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .background(Color.black.opacity(0.68))
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 6)
+                        .background(pillBackground)
                         .clipShape(Capsule())
+                    }
+
+                    if appState.safetyService.isTelemetryEnabled &&
+                        (appState.recorder.isRecording || appState.navigationEngine.isNavigating || appState.locationEngine.speedKmh >= 8) {
+                        Button {
+                            appState.safetyService.calibrateLeanZero()
+                            appState.showToast("Inclinación calibrada en 0°")
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: "angle")
+                                    .foregroundStyle(HimaTheme.amber)
+                                Text("\(Int(abs(appState.safetyService.leanAngleDegrees).rounded()))°")
+                                    .font(.caption2.bold())
+                                    .foregroundStyle(pillForeground)
+                            }
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 6)
+                            .background(pillBackground)
+                            .clipShape(Capsule())
+                        }
                     }
 
                     if let avg = appState.radarEngine.activeSectionAvgSpeedKmh,
@@ -80,8 +128,8 @@ struct NavigationTabView: View {
                         Text("TRAMO \(Int(avg.rounded()))/\(lim)")
                             .font(.caption2.bold())
                             .foregroundStyle(.white)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 5)
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 6)
                             .background(avg > Double(lim) ? HimaTheme.alertRed : HimaTheme.warningOrange)
                             .clipShape(Capsule())
                     }
@@ -89,13 +137,24 @@ struct NavigationTabView: View {
                     Spacer()
 
                     Button {
+                        appState.cycleMapDisplayTheme()
+                    } label: {
+                        Image(systemName: appState.mapDisplayTheme.systemImage)
+                            .font(.caption.bold())
+                            .foregroundStyle(appState.isDaySunModeActive ? .orange : HimaTheme.amber)
+                            .frame(minWidth: 40, minHeight: 40)
+                            .background(pillBackground)
+                            .clipShape(Circle())
+                    }
+
+                    Button {
                         appState.isPocketModeActive = true
                     } label: {
                         Image(systemName: "moon.fill")
                             .font(.caption.bold())
-                            .foregroundStyle(HimaTheme.amber)
-                            .frame(minWidth: 44, minHeight: 44)
-                            .background(Color.black.opacity(0.68))
+                            .foregroundStyle(appState.isDaySunModeActive ? .black : HimaTheme.amber)
+                            .frame(minWidth: 40, minHeight: 40)
+                            .background(pillBackground)
                             .clipShape(Circle())
                     }
 
@@ -106,13 +165,30 @@ struct NavigationTabView: View {
                     } label: {
                         Image(systemName: "paperplane.fill")
                             .font(.caption.bold())
-                            .foregroundStyle(HimaTheme.routeCyan)
-                            .frame(minWidth: 44, minHeight: 44)
-                            .background(Color.black.opacity(0.68))
+                            .foregroundStyle(appState.isDaySunModeActive ? .blue : HimaTheme.routeCyan)
+                            .frame(minWidth: 40, minHeight: 40)
+                            .background(pillBackground)
                             .clipShape(Circle())
                     }
                 }
                 .padding(.horizontal, 12)
+
+                // Approaching Uruguay MTOP Toll Pill
+                if let toll = appState.tollMonitor.activeApproachingToll {
+                    HStack(spacing: 6) {
+                        Image(systemName: "road.lanes")
+                            .foregroundStyle(HimaTheme.amber)
+                        Text("Peaje \(toll.booth.name) • \(GeoMath.formatDistanceCompact(toll.distanceMeters)) (Telepeaje)")
+                            .font(.caption.bold())
+                            .foregroundStyle(.white)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(Color.black.opacity(0.82))
+                    .overlay(Capsule().stroke(HimaTheme.amber.opacity(0.75), lineWidth: 1))
+                    .clipShape(Capsule())
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                }
 
                 // Waze-style Active Radar Alert Card
                 if let alert = appState.radarEngine.activeAlert {
@@ -137,6 +213,13 @@ struct NavigationTabView: View {
 
                 Spacer()
 
+                // Floating Long-Press Pin Card
+                if let pinCoord = droppedPinCoord {
+                    droppedPinCard(pinCoord)
+                        .padding(.horizontal, 12)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+
                 // Bottom area: either RoutePreviewSheet card or Riding Controls HUD
                 if !appState.navigationEngine.isNavigating &&
                     (!appState.navigationEngine.routeOptions.isEmpty ||
@@ -152,16 +235,30 @@ struct NavigationTabView: View {
                 }
             }
             .animation(.spring(response: 0.35, dampingFraction: 0.85), value: appState.radarEngine.activeAlert?.id)
+            .animation(.spring(response: 0.35, dampingFraction: 0.85), value: appState.tollMonitor.activeApproachingToll?.booth.id)
+            .animation(.spring(response: 0.35, dampingFraction: 0.85), value: droppedPinCoord != nil)
             .animation(.spring(response: 0.35, dampingFraction: 0.85), value: appState.navigationEngine.routeOptions.count)
             .animation(.spring(response: 0.35, dampingFraction: 0.85), value: appState.navigationEngine.isNavigating)
         }
         .sheet(isPresented: $showSearchSheet) {
-            SearchDestinationSheet()
+            SearchDestinationSheet(mode: .destination, startVoiceImmediately: false)
+        }
+        .sheet(isPresented: $showVoiceSearchSheet) {
+            SearchDestinationSheet(mode: .destination, startVoiceImmediately: true)
+        }
+        .sheet(isPresented: $showAddWaypointSheet) {
+            SearchDestinationSheet(mode: .addWaypoint, startVoiceImmediately: false)
         }
         .sheet(isPresented: $showSaveFavoriteSheet) {
             AddFavoritePlaceSheet(
                 initialName: appState.navigationEngine.destinationName,
                 initialCoordinate: appState.navigationEngine.destinationCoordinate
+            )
+        }
+        .sheet(isPresented: $showDroppedPinFavoriteSheet) {
+            AddFavoritePlaceSheet(
+                initialName: droppedPinTitle == "Buscando dirección…" ? "" : droppedPinTitle,
+                initialCoordinate: droppedPinCoord
             )
         }
         .alert("Guardar ruta recorrida", isPresented: $showSaveRouteAlert) {
@@ -183,6 +280,131 @@ struct NavigationTabView: View {
         .onChange(of: cameras.count) { _, _ in
             appState.refreshCameraCache()
         }
+    }
+
+    private func handleMapLongPress(_ coord: CLLocationCoordinate2D) {
+        droppedPinCoord = coord
+        droppedPinTitle = "Buscando dirección…"
+        let location = CLLocation(latitude: coord.latitude, longitude: coord.longitude)
+        CLGeocoder().reverseGeocodeLocation(location) { placemarks, _ in
+            let pm = placemarks?.first
+            let name = [pm?.name, pm?.thoroughfare, pm?.locality]
+                .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .first(where: { !$0.isEmpty })
+                ?? String(format: "%.4f, %.4f", coord.latitude, coord.longitude)
+            Task { @MainActor in
+                if let current = self.droppedPinCoord,
+                   GeoMath.haversineDistance(current, coord) < 20 {
+                    self.droppedPinTitle = name
+                }
+            }
+        }
+    }
+
+    private func droppedPinCard(_ coord: CLLocationCoordinate2D) -> some View {
+        VStack(spacing: 10) {
+            HStack {
+                Image(systemName: "mappin.and.ellipse")
+                    .foregroundStyle(HimaTheme.amber)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(droppedPinTitle)
+                        .font(.subheadline.bold())
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                    Text(String(format: "%.5f, %.5f", coord.latitude, coord.longitude))
+                        .font(.caption2)
+                        .foregroundStyle(HimaTheme.textSecondary)
+                }
+                Spacer()
+                Button {
+                    droppedPinCoord = nil
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.title3)
+                        .foregroundStyle(HimaTheme.textSecondary)
+                }
+            }
+
+            HStack(spacing: 8) {
+                Button {
+                    let name = droppedPinTitle == "Buscando dirección…" ? "Punto en mapa" : droppedPinTitle
+                    let origin = appState.locationEngine.currentLocation?.coordinate
+                    let cams = appState.allCamerasSnapshot()
+                    droppedPinCoord = nil
+                    Task {
+                        appState.navigationEngine.waypoints = []
+                        await appState.weatherService.refreshDestination(at: coord)
+                    }
+                    Task {
+                        await appState.navigationEngine.calculateRoutes(
+                            to: coord,
+                            name: name,
+                            from: origin,
+                            cameras: cams,
+                            radarEngine: appState.radarEngine
+                        )
+                    }
+                } label: {
+                    Label("Ir aquí", systemImage: "location.north.fill")
+                        .font(.caption.bold())
+                        .foregroundStyle(.black)
+                        .frame(maxWidth: .infinity, minHeight: 36)
+                        .background(HimaTheme.amber)
+                        .clipShape(Capsule())
+                }
+
+                if appState.navigationEngine.destinationCoordinate != nil {
+                    Button {
+                        let name = droppedPinTitle == "Buscando dirección…" ? "Parada" : droppedPinTitle
+                        let origin = appState.locationEngine.currentLocation?.coordinate
+                        let cams = appState.allCamerasSnapshot()
+                        droppedPinCoord = nil
+                        Task {
+                            await appState.navigationEngine.addWaypoint(
+                                RouteWaypoint(name: name, coordinate: coord),
+                                from: origin,
+                                cameras: cams,
+                                radarEngine: appState.radarEngine
+                            )
+                        }
+                    } label: {
+                        Label("+ Parada", systemImage: "flag.fill")
+                            .font(.caption.bold())
+                            .foregroundStyle(.black)
+                            .padding(.horizontal, 10)
+                            .frame(minHeight: 36)
+                            .background(HimaTheme.routeCyan)
+                            .clipShape(Capsule())
+                    }
+                }
+
+                Button {
+                    showDroppedPinFavoriteSheet = true
+                } label: {
+                    Image(systemName: "star.fill")
+                        .font(.caption.bold())
+                        .foregroundStyle(HimaTheme.amber)
+                        .frame(width: 38, height: 36)
+                        .background(HimaTheme.bgElevated)
+                        .clipShape(Capsule())
+                }
+
+                Button {
+                    appState.quickReportOverrideCoordinate = coord
+                    droppedPinCoord = nil
+                    appState.showQuickReportSheet = true
+                } label: {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.caption.bold())
+                        .foregroundStyle(HimaTheme.warningOrange)
+                        .frame(width: 38, height: 36)
+                        .background(HimaTheme.bgElevated)
+                        .clipShape(Capsule())
+                }
+            }
+        }
+        .padding(12)
+        .himaCard(cornerRadius: 18, strokeColor: HimaTheme.amber.opacity(0.65))
     }
 
     // MARK: - Top HUD
@@ -214,29 +436,38 @@ struct NavigationTabView: View {
             .shadow(color: .black.opacity(0.55), radius: 12, y: 6)
         } else {
             VStack(spacing: 8) {
-                Button {
-                    showSearchSheet = true
-                } label: {
-                    HStack(spacing: 12) {
-                        Image(systemName: "magnifyingglass")
+                HStack(spacing: 0) {
+                    Button {
+                        showSearchSheet = true
+                    } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: "magnifyingglass")
+                                .font(.system(size: 18, weight: .bold))
+                                .foregroundStyle(HimaTheme.amber)
+                            Text(appState.navigationEngine.isSearchingRoutes ? "Calculando ruta…" : "¿A dónde vamos en la Hima?")
+                                .font(.system(size: 16, weight: .semibold))
+                                .foregroundStyle(HimaTheme.textPrimary)
+                            Spacer()
+                            if appState.navigationEngine.isSearchingRoutes {
+                                ProgressView().tint(HimaTheme.amber)
+                            }
+                        }
+                        .padding(.leading, 16)
+                        .padding(.trailing, 8)
+                        .frame(minHeight: 54)
+                    }
+
+                    Button {
+                        showVoiceSearchSheet = true
+                    } label: {
+                        Image(systemName: "mic.fill")
                             .font(.system(size: 18, weight: .bold))
                             .foregroundStyle(HimaTheme.amber)
-                        Text(appState.navigationEngine.isSearchingRoutes ? "Calculando ruta…" : "¿A dónde vamos en la Hima?")
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundStyle(HimaTheme.textPrimary)
-                        Spacer()
-                        if appState.navigationEngine.isSearchingRoutes {
-                            ProgressView().tint(HimaTheme.amber)
-                        } else {
-                            Image(systemName: "mic.fill")
-                                .foregroundStyle(HimaTheme.textSecondary)
-                        }
+                            .frame(width: 48, height: 54)
                     }
-                    .padding(.horizontal, 16)
-                    .frame(minHeight: 54)
-                    .himaCard(cornerRadius: 18, strokeColor: HimaTheme.amber.opacity(0.45))
-                    .shadow(color: .black.opacity(0.45), radius: 10, y: 4)
                 }
+                .himaCard(cornerRadius: 18, strokeColor: HimaTheme.amber.opacity(0.45))
+                .shadow(color: .black.opacity(0.45), radius: 10, y: 4)
 
                 if let err = appState.navigationEngine.searchErrorMessage {
                     Text(err)
@@ -362,7 +593,7 @@ struct NavigationTabView: View {
                     appState.navigationEngine.selectedOptionID = opt.id
                 } label: {
                     HStack(spacing: 12) {
-                        VStack(alignment: .leading, spacing: 2) {
+                        VStack(alignment: .leading, spacing: 3) {
                             HStack(spacing: 6) {
                                 Text(opt.label)
                                     .font(.subheadline.bold())
@@ -387,18 +618,42 @@ struct NavigationTabView: View {
                                         .background(HimaTheme.safeGreen.opacity(0.18))
                                         .clipShape(Capsule())
                                 }
+
+                                if !opt.tollsOnRoute.isEmpty {
+                                    Text("\(opt.tollsOnRoute.count) peaje\(opt.tollsOnRoute.count == 1 ? "" : "s")")
+                                        .font(.caption2.bold())
+                                        .foregroundStyle(.black)
+                                        .padding(.horizontal, 7)
+                                        .padding(.vertical, 2)
+                                        .background(HimaTheme.amber)
+                                        .clipShape(Capsule())
+                                } else {
+                                    Text("Sin peajes")
+                                        .font(.caption2.bold())
+                                        .foregroundStyle(HimaTheme.textSecondary)
+                                        .padding(.horizontal, 7)
+                                        .padding(.vertical, 2)
+                                        .background(HimaTheme.bgPrimary.opacity(0.55))
+                                        .clipShape(Capsule())
+                                }
                             }
                             Text(opt.subtitle)
                                 .font(.caption)
                                 .foregroundStyle(HimaTheme.textSecondary)
                                 .lineLimit(1)
+                            if isSelected && !opt.tollsOnRoute.isEmpty {
+                                Text("MTOP: " + opt.tollsOnRoute.map(\.name).joined(separator: ", "))
+                                    .font(.caption2.bold())
+                                    .foregroundStyle(HimaTheme.amber)
+                                    .lineLimit(1)
+                            }
                         }
                         Spacer()
                         VStack(alignment: .trailing, spacing: 1) {
-                            Text(GeoMath.formatDuration(opt.route.expectedTravelTime))
+                            Text(GeoMath.formatDuration(opt.totalTravelTimeSeconds))
                                 .font(.subheadline.bold())
                                 .foregroundStyle(HimaTheme.textPrimary)
-                            Text(GeoMath.formatDistance(opt.route.distance))
+                            Text(GeoMath.formatDistance(opt.totalDistanceMeters))
                                 .font(.caption)
                                 .foregroundStyle(HimaTheme.textSecondary)
                         }
@@ -410,6 +665,94 @@ struct NavigationTabView: View {
                         RoundedRectangle(cornerRadius: 14, style: .continuous)
                             .stroke(isSelected ? HimaTheme.routeCyan : .clear, lineWidth: 1.5)
                     )
+                }
+            }
+
+            // Intermediate Waypoints Row
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(Array(appState.navigationEngine.waypoints.enumerated()), id: \.element.id) { idx, wp in
+                        HStack(spacing: 5) {
+                            Text("\(idx + 1). \(wp.name)")
+                                .font(.caption2.bold())
+                                .foregroundStyle(.white)
+                                .lineLimit(1)
+                            Button {
+                                let origin = appState.locationEngine.currentLocation?.coordinate
+                                let cams = appState.allCamerasSnapshot()
+                                Task {
+                                    await appState.navigationEngine.removeWaypoint(
+                                        id: wp.id,
+                                        from: origin,
+                                        cameras: cams,
+                                        radarEngine: appState.radarEngine
+                                    )
+                                }
+                            } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .font(.caption)
+                                    .foregroundStyle(HimaTheme.textSecondary)
+                            }
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(HimaTheme.bgElevated)
+                        .clipShape(Capsule())
+                    }
+
+                    Button {
+                        showAddWaypointSheet = true
+                    } label: {
+                        Label("Parada", systemImage: "plus.circle.fill")
+                            .font(.caption2.bold())
+                            .foregroundStyle(.black)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(HimaTheme.routeCyan)
+                            .clipShape(Capsule())
+                    }
+                }
+            }
+
+            // 17L Tank Range Warning Banner
+            if let chosen = appState.navigationEngine.selectedOption {
+                let tankStatus = GarageStats.remainingTankStatus(
+                    currentOdometerKm: appState.motorcycleOdometerKm,
+                    entries: fuelLogs
+                )
+                let selectedDistKm = chosen.totalDistanceMeters / 1000.0
+                if tankStatus.hasFuelBaseline && selectedDistKm > tankStatus.estimatedRemainingKm * 0.85 {
+                    HStack(spacing: 8) {
+                        Image(systemName: "fuelpump.fill")
+                            .foregroundStyle(HimaTheme.amber)
+                        Text("Autonomía est.: ~\(Int(tankStatus.estimatedRemainingKm.rounded())) km (ruta \(Int(selectedDistKm.rounded())) km)")
+                            .font(.caption2.bold())
+                            .foregroundStyle(.white)
+                            .lineLimit(2)
+                        Spacer()
+                        Button("+ ANCAP") {
+                            let origin = appState.locationEngine.currentLocation?.coordinate ?? CLLocationCoordinate2D(latitude: -34.9011, longitude: -56.1645)
+                            let cams = appState.allCamerasSnapshot()
+                            Task {
+                                await appState.navigationEngine.searchNearestPOIForWaypoint(
+                                    query: "ANCAP",
+                                    from: origin,
+                                    cameras: cams,
+                                    radarEngine: appState.radarEngine
+                                )
+                            }
+                        }
+                        .font(.caption2.bold())
+                        .foregroundStyle(.black)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(HimaTheme.amber)
+                        .clipShape(Capsule())
+                    }
+                    .padding(8)
+                    .background(HimaTheme.alertRed.opacity(0.26))
+                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(HimaTheme.amber.opacity(0.6), lineWidth: 1))
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
                 }
             }
 
@@ -667,12 +1010,12 @@ struct NavigationTabView: View {
 
             // Active Navigation Bottom ETA Strip
             if appState.navigationEngine.isNavigating {
-                HStack(spacing: 14) {
+                HStack(spacing: 10) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(GeoMath.formatETA(remainingSeconds: appState.navigationEngine.remainingTimeSeconds))
                             .font(.system(size: 22, weight: .black, design: .rounded))
                             .foregroundStyle(HimaTheme.safeGreen)
-                        Text("Llegada")
+                        Text(appState.navigationEngine.waypoints.isEmpty ? "Llegada" : "Total")
                             .font(.caption2)
                             .foregroundStyle(HimaTheme.textSecondary)
                     }
@@ -681,11 +1024,31 @@ struct NavigationTabView: View {
                         Text(GeoMath.formatDuration(appState.navigationEngine.remainingTimeSeconds))
                             .font(.system(size: 16, weight: .bold))
                             .foregroundStyle(.white)
-                        Text(GeoMath.formatDistance(appState.navigationEngine.remainingDistanceMeters))
-                            .font(.caption)
-                            .foregroundStyle(HimaTheme.textSecondary)
+                        if let nextStop = appState.navigationEngine.waypoints.first {
+                            Text("Parada: \(nextStop.name)")
+                                .font(.caption2.bold())
+                                .foregroundStyle(HimaTheme.routeCyan)
+                                .lineLimit(1)
+                        } else {
+                            Text(GeoMath.formatDistance(appState.navigationEngine.remainingDistanceMeters))
+                                .font(.caption)
+                                .foregroundStyle(HimaTheme.textSecondary)
+                        }
                     }
                     Spacer()
+                    if !appState.navigationEngine.isFollowingGPXTrack {
+                        Button {
+                            showAddWaypointSheet = true
+                        } label: {
+                            Label("Parada", systemImage: "plus")
+                                .font(.caption.bold())
+                                .foregroundStyle(.black)
+                                .padding(.horizontal, 12)
+                                .frame(height: 40)
+                                .background(HimaTheme.routeCyan)
+                                .clipShape(Capsule())
+                        }
+                    }
                     Button {
                         appState.navigationEngine.stopNavigation()
                         appState.locationEngine.stopSimulation()
@@ -693,13 +1056,13 @@ struct NavigationTabView: View {
                         Text("Salir")
                             .font(.subheadline.bold())
                             .foregroundStyle(.white)
-                            .padding(.horizontal, 18)
-                            .frame(height: 44)
+                            .padding(.horizontal, 16)
+                            .frame(height: 40)
                             .background(HimaTheme.alertRed)
                             .clipShape(Capsule())
                     }
                 }
-                .padding(.horizontal, 16)
+                .padding(.horizontal, 14)
                 .padding(.vertical, 10)
                 .himaCard(cornerRadius: 20, strokeColor: HimaTheme.borderSubtle)
             }

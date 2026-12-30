@@ -85,6 +85,66 @@ enum ManeuverType: String, Codable, Sendable {
     }
 }
 
+struct RouteWaypoint: Identifiable, Hashable, Sendable {
+    let id: UUID
+    var name: String
+    var latitude: Double
+    var longitude: Double
+
+    var coordinate: CLLocationCoordinate2D {
+        CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
+    }
+
+    init(id: UUID = UUID(), name: String, coordinate: CLLocationCoordinate2D) {
+        self.id = id
+        self.name = name
+        self.latitude = coordinate.latitude
+        self.longitude = coordinate.longitude
+    }
+}
+
+enum MapDisplayTheme: String, CaseIterable, Codable, Identifiable, Sendable {
+    case dark
+    case daySun
+    case auto
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .dark: return "Oscuro"
+        case .daySun: return "Sol Día"
+        case .auto: return "Auto"
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .dark: return "moon.fill"
+        case .daySun: return "sun.max.fill"
+        case .auto: return "circle.lefthalf.filled"
+        }
+    }
+
+    var next: MapDisplayTheme {
+        switch self {
+        case .dark: return .daySun
+        case .daySun: return .auto
+        case .auto: return .dark
+        }
+    }
+
+    func isDaylightActive(at date: Date = Date(), calendar: Calendar = .current) -> Bool {
+        switch self {
+        case .dark: return false
+        case .daySun: return true
+        case .auto:
+            let hour = calendar.component(.hour, from: date)
+            return (7..<20).contains(hour)
+        }
+    }
+}
+
 struct RouteOption: Identifiable {
     let id = UUID()
     let label: String
@@ -94,6 +154,10 @@ struct RouteOption: Identifiable {
     let avoidsTolls: Bool
     let avoidsHighways: Bool
     let coordinates: [CLLocationCoordinate2D]
+    let tollsOnRoute: [UruguayTollBooth]
+    let legRoutes: [MKRoute]
+    let totalDistanceMeters: Double
+    let totalTravelTimeSeconds: TimeInterval
 
     init(
         label: String,
@@ -102,7 +166,11 @@ struct RouteOption: Identifiable {
         radarsOnRouteCount: Int,
         avoidsTolls: Bool,
         avoidsHighways: Bool,
-        coordinates: [CLLocationCoordinate2D]? = nil
+        coordinates: [CLLocationCoordinate2D]? = nil,
+        tollsOnRoute: [UruguayTollBooth] = [],
+        legRoutes: [MKRoute] = [],
+        totalDistanceMeters: Double? = nil,
+        totalTravelTimeSeconds: TimeInterval? = nil
     ) {
         self.label = label
         self.subtitle = subtitle
@@ -110,6 +178,10 @@ struct RouteOption: Identifiable {
         self.radarsOnRouteCount = radarsOnRouteCount
         self.avoidsTolls = avoidsTolls
         self.avoidsHighways = avoidsHighways
+        self.tollsOnRoute = tollsOnRoute
+        self.legRoutes = legRoutes
+        self.totalDistanceMeters = totalDistanceMeters ?? route.distance
+        self.totalTravelTimeSeconds = totalTravelTimeSeconds ?? route.expectedTravelTime
         if let coordinates {
             self.coordinates = coordinates
         } else {

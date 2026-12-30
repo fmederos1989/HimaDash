@@ -68,6 +68,9 @@ final class RideRoute {
     @Attribute(.externalStorage) var trackData: Data
     var previewData: Data
     var colorHex: String
+    var maxLeftLeanDegrees: Double = 0
+    var maxRightLeanDegrees: Double = 0
+    var maxGForce: Double = 1.0
 
     init(
         id: UUID = UUID(),
@@ -88,7 +91,10 @@ final class RideRoute {
         pointCount: Int,
         trackData: Data,
         previewData: Data,
-        colorHex: String? = nil
+        colorHex: String? = nil,
+        maxLeftLeanDegrees: Double = 0,
+        maxRightLeanDegrees: Double = 0,
+        maxGForce: Double = 1.0
     ) {
         self.id = id
         self.name = name
@@ -109,6 +115,9 @@ final class RideRoute {
         self.trackData = trackData
         self.previewData = previewData
         self.colorHex = colorHex ?? terrainTag.defaultColorHex
+        self.maxLeftLeanDegrees = maxLeftLeanDegrees
+        self.maxRightLeanDegrees = maxRightLeanDegrees
+        self.maxGForce = maxGForce
     }
 
     var terrainTag: TerrainTag {
@@ -145,7 +154,10 @@ final class RideRoute {
         movingDurationSeconds: Double,
         maxSpeedKmh: Double,
         avgSpeedKmh: Double,
-        elevationGainMeters: Double
+        elevationGainMeters: Double,
+        maxLeftLeanDegrees: Double = 0,
+        maxRightLeanDegrees: Double = 0,
+        maxGForce: Double = 1.0
     ) -> RideRoute {
         let startedAt = points.first?.timestamp ?? Date()
         let endedAt = points.last?.timestamp ?? startedAt
@@ -183,7 +195,10 @@ final class RideRoute {
             maxLon: maxLon,
             pointCount: points.count,
             trackData: TrackCodec.encodePoints(points),
-            previewData: TrackCodec.encodePreview(simplified)
+            previewData: TrackCodec.encodePreview(simplified),
+            maxLeftLeanDegrees: maxLeftLeanDegrees,
+            maxRightLeanDegrees: maxRightLeanDegrees,
+            maxGForce: maxGForce
         )
     }
 }

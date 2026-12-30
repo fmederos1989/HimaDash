@@ -57,6 +57,10 @@
 	<string>HimaDash usa los sensores de movimiento de forma opcional para detectar posibles caídas en ruta y activar una alerta SOS con tu ubicación.</string>
 	<key>NSAppleMusicUsageDescription</key>
 	<string>HimaDash ofrece controles grandes de reproducción (play/pausa/siguiente) aptos para usar con guantes mientras navegás.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>HimaDash usa el reconocimiento de voz en español para buscar destinos o agregar paradas usando guantes sin escribir en pantalla.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>HimaDash usa el micrófono únicamente cuando tocás el botón de voz para dictar un destino.</string>
 	<key>UISupportedInterfaceOrientations</key>
 	<array>
 		<string>UIInterfaceOrientationPortrait</string>
@@ -69,6 +73,39 @@
 		<string>UIInterfaceOrientationPortraitUpsideDown</string>
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
+	</array>
+	<key>CFBundleDocumentTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>GPX Route or Radar Pack</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>com.topografix.gpx</string>
+			</array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>CSV Radar Pack</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>public.comma-separated-values-text</string>
+			</array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>HimaDash Backup JSON</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>public.json</string>
+			</array>
+		</dict>
 	</array>
 	<key>UTImportedTypeDeclarations</key>
 	<array>

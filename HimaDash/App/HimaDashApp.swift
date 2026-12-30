@@ -10,7 +10,10 @@ struct HimaDashApp: App {
             MainTabView()
                 .environmentObject(appState)
                 .preferredColorScheme(.dark)
+                .onOpenURL { url in
+                    appState.handleIncomingFile(url)
+                }
         }
-        .modelContainer(for: [RideRoute.self, SpeedCamera.self, FavoritePlace.self, MaintenanceItem.self, FuelLogEntry.self])
+        .modelContainer(for: [RideRoute.self, SpeedCamera.self, FavoritePlace.self, MaintenanceItem.self, MaintenanceRecord.self, FuelLogEntry.self])
     }
 }

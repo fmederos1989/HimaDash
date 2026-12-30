@@ -87,6 +87,28 @@ private final class RiderArrowAnnotationView: MKAnnotationView {
     }
 }
 
+final class WaypointAnnotation: NSObject, MKAnnotation {
+    let index: Int
+    let name: String
+    let coordinate: CLLocationCoordinate2D
+    var title: String? { "Parada \(index): \(name)" }
+
+    init(index: Int, waypoint: RouteWaypoint) {
+        self.index = index
+        self.name = waypoint.name
+        self.coordinate = waypoint.coordinate
+    }
+}
+
+final class DroppedPinAnnotation: NSObject, MKAnnotation {
+    let coordinate: CLLocationCoordinate2D
+    var title: String? { "Punto seleccionado" }
+
+    init(coordinate: CLLocationCoordinate2D) {
+        self.coordinate = coordinate
+    }
+}
+
 final class NavPolyline: MKPolyline {
     var role: Role = .primaryRoute
     enum Role {
@@ -106,6 +128,10 @@ struct NavigationMapRepresentable: UIViewRepresentable {
     let activeRoute: MKRoute?
     let routeGeneration: Int
     var gpxCoordinates: [CLLocationCoordinate2D] = []
+    var stitchedRouteCoordinates: [CLLocationCoordinate2D] = []
+    var waypoints: [RouteWaypoint] = []
+    var droppedPinCoordinate: CLLocationCoordinate2D? = nil
+    var isDaySunMode: Bool = false
     let alternateOptions: [RouteOption]
     let selectedOptionID: UUID?
     let cameras: [SpeedCamera]
@@ -117,6 +143,7 @@ struct NavigationMapRepresentable: UIViewRepresentable {
     let recenterToken: Int
     let onFollowModeChanged: (Bool) -> Void
     let onSnapshotCaptured: (UIImage?) -> Void
+    var onMapLongPress: ((CLLocationCoordinate2D) -> Void)? = nil
 
     func makeCoordinator() -> Coordinator {
         Coordinator(self)
@@ -125,8 +152,8 @@ struct NavigationMapRepresentable: UIViewRepresentable {
     func makeUIView(context: Context) -> MKMapView {
         let map = MKMapView(frame: .zero)
         map.delegate = context.coordinator
-        map.overrideUserInterfaceStyle = .dark
-        map.mapType = .mutedStandard
+        map.overrideUserInterfaceStyle = isDaySunMode ? .light : .dark
+        map.mapType = isDaySunMode ? .standard : .mutedStandard
         map.showsUserLocation = false
         map.showsCompass = false
         map.showsTraffic = true
@@ -146,6 +173,10 @@ struct NavigationMapRepresentable: UIViewRepresentable {
             map.addGestureRecognizer(gesture)
         }
 
+        let longPress = UILongPressGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleMapLongPress(_:)))
+        longPress.minimumPressDuration = 0.55
+        map.addGestureRecognizer(longPress)
+
         let initialCoord = userLocation?.coordinate ?? CLLocationCoordinate2D(latitude: -34.9011, longitude: -56.1645)
         let region = MKCoordinateRegion(center: initialCoord, latitudinalMeters: 1600, longitudinalMeters: 1600)
         map.setRegion(region, animated: false)
@@ -157,6 +188,15 @@ struct NavigationMapRepresentable: UIViewRepresentable {
     func updateUIView(_ map: MKMapView, context: Context) {
         context.coordinator.parent = self
         map.showsUserLocation = false
+
+        let targetStyle: UIUserInterfaceStyle = isDaySunMode ? .light : .dark
+        let targetMapType: MKMapType = isDaySunMode ? .standard : .mutedStandard
+        if map.overrideUserInterfaceStyle != targetStyle {
+            map.overrideUserInterfaceStyle = targetStyle
+        }
+        if map.mapType != targetMapType {
+            map.mapType = targetMapType
+        }
 
         // Always display the golden rider arrow aligned to travel heading relative to map camera
         if let loc = userLocation {
@@ -189,8 +229,29 @@ struct NavigationMapRepresentable: UIViewRepresentable {
             }
         }
 
+        // Sync waypoint annotations
+        let wpSignature = waypoints.enumerated().map { "\($0.offset)-\($0.element.id.uuidString)" }.joined(separator: ",")
+        if context.coordinator.lastWaypointSignature != wpSignature {
+            context.coordinator.lastWaypointSignature = wpSignature
+            let oldWPs = map.annotations.compactMap { $0 as? WaypointAnnotation }
+            if !oldWPs.isEmpty { map.removeAnnotations(oldWPs) }
+            let newWPs = waypoints.enumerated().map { WaypointAnnotation(index: $0.offset + 1, waypoint: $0.element) }
+            if !newWPs.isEmpty { map.addAnnotations(newWPs) }
+        }
+
+        // Sync long-press dropped pin annotation
+        let pinSig = droppedPinCoordinate.map { String(format: "%.5f,%.5f", $0.latitude, $0.longitude) } ?? "none"
+        if context.coordinator.lastDroppedPinSignature != pinSig {
+            context.coordinator.lastDroppedPinSignature = pinSig
+            let oldDropped = map.annotations.compactMap { $0 as? DroppedPinAnnotation }
+            if !oldDropped.isEmpty { map.removeAnnotations(oldDropped) }
+            if let dropped = droppedPinCoordinate {
+                map.addAnnotation(DroppedPinAnnotation(coordinate: dropped))
+            }
+        }
+
         // Separate route overlays from recording trail overlays
-        let routeKey = "\(routeGeneration)-\(isNavigating)-\(activeRoute?.distance ?? 0)-\(selectedOptionID?.uuidString ?? "none")-\(alternateOptions.count)-\(gpxCoordinates.count)"
+        let routeKey = "\(routeGeneration)-\(isNavigating)-\(isDaySunMode)-\(activeRoute?.distance ?? 0)-\(selectedOptionID?.uuidString ?? "none")-\(alternateOptions.count)-\(gpxCoordinates.count)-\(stitchedRouteCoordinates.count)-\(waypoints.count)"
         if context.coordinator.lastRouteOverlayKey != routeKey {
             context.coordinator.lastRouteOverlayKey = routeKey
             let routeOverlays = map.overlays.compactMap { $0 as? NavPolyline }.filter { $0.role != .recordingTrail }
@@ -210,8 +271,13 @@ struct NavigationMapRepresentable: UIViewRepresentable {
                 }
             }
 
-            // Primary route (or imported GPX track)
-            if let route = activeRoute ?? alternateOptions.first(where: { $0.id == selectedOptionID })?.route ?? alternateOptions.first?.route {
+            // Primary route (stitched multi-stop, single route, or imported GPX track)
+            if stitchedRouteCoordinates.count >= 2 {
+                var coords = stitchedRouteCoordinates
+                let poly = NavPolyline(coordinates: &coords, count: coords.count)
+                poly.role = .primaryRoute
+                map.addOverlay(poly, level: .aboveRoads)
+            } else if let route = activeRoute ?? alternateOptions.first(where: { $0.id == selectedOptionID })?.route ?? alternateOptions.first?.route {
                 let count = route.polyline.pointCount
                 var coords = Array(repeating: kCLLocationCoordinate2DInvalid, count: count)
                 route.polyline.getCoordinates(&coords, range: NSRange(location: 0, length: count))
@@ -363,6 +429,8 @@ struct NavigationMapRepresentable: UIViewRepresentable {
         var parent: NavigationMapRepresentable
         var riderPin: RiderAnnotation?
         var lastRouteOverlayKey = ""
+        var lastWaypointSignature = ""
+        var lastDroppedPinSignature = ""
         var lastTrailCount = -1
         var lastRecenterToken = 0
         var lastFittedOptionID: UUID?
@@ -389,6 +457,17 @@ struct NavigationMapRepresentable: UIViewRepresentable {
 
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
             true
+        }
+
+        @objc func handleMapLongPress(_ gesture: UILongPressGestureRecognizer) {
+            guard gesture.state == .began, let map = gesture.view as? MKMapView else { return }
+            let point = gesture.location(in: map)
+            let coord = map.convert(point, toCoordinateFrom: map)
+            let feedback = UIImpactFeedbackGenerator(style: .medium)
+            feedback.impactOccurred()
+            DispatchQueue.main.async {
+                self.parent.onMapLongPress?(coord)
+            }
         }
 
         @objc func handleUserMapGesture(_ gesture: UIGestureRecognizer) {
@@ -516,10 +595,10 @@ struct NavigationMapRepresentable: UIViewRepresentable {
             r.lineJoin = .round
             switch poly.role {
             case .primaryRoute:
-                r.strokeColor = HimaTheme.uiRouteCyan
-                r.lineWidth = 7.5
+                r.strokeColor = parent.isDaySunMode ? UIColor(red: 0/255, green: 85/255, blue: 220/255, alpha: 1) : HimaTheme.uiRouteCyan
+                r.lineWidth = parent.isDaySunMode ? 8.5 : 7.5
             case .alternateRoute:
-                r.strokeColor = UIColor(white: 0.6, alpha: 0.65)
+                r.strokeColor = parent.isDaySunMode ? UIColor(white: 0.35, alpha: 0.72) : UIColor(white: 0.6, alpha: 0.65)
                 r.lineWidth = 5.0
                 r.lineDashPattern = [8, 6]
             case .recordingTrail:
@@ -541,6 +620,30 @@ struct NavigationMapRepresentable: UIViewRepresentable {
                     to: rider.headingDegrees
                 )
                 view.updateHeading(radians: CGFloat(GeoMath.degreesToRadians(angleDeg)))
+                return view
+            }
+
+            if let wp = annotation as? WaypointAnnotation {
+                let id = "WaypointPin"
+                let view = (mapView.dequeueReusableAnnotationView(withIdentifier: id) as? MKMarkerAnnotationView) ?? MKMarkerAnnotationView(annotation: annotation, reuseIdentifier: id)
+                view.annotation = wp
+                view.markerTintColor = HimaTheme.uiRouteCyan
+                view.glyphText = "\(wp.index)"
+                view.glyphImage = nil
+                view.canShowCallout = true
+                view.displayPriority = .required
+                return view
+            }
+
+            if let dropped = annotation as? DroppedPinAnnotation {
+                let id = "DroppedPin"
+                let view = (mapView.dequeueReusableAnnotationView(withIdentifier: id) as? MKMarkerAnnotationView) ?? MKMarkerAnnotationView(annotation: annotation, reuseIdentifier: id)
+                view.annotation = dropped
+                view.markerTintColor = HimaTheme.uiAmber
+                view.glyphImage = UIImage(systemName: "mappin.and.ellipse")
+                view.glyphText = nil
+                view.canShowCallout = false
+                view.displayPriority = .required
                 return view
             }
 

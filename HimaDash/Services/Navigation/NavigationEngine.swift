@@ -9,6 +9,9 @@ final class NavigationEngine: NSObject, ObservableObject, MKLocalSearchCompleter
     @Published var selectedOptionID: UUID?
     @Published var destinationName: String = ""
     @Published var destinationCoordinate: CLLocationCoordinate2D?
+    @Published var waypoints: [RouteWaypoint] = []
+    @Published private(set) var activeLegIndex: Int = 0
+    @Published private(set) var activeLegDestinationName: String = ""
 
     @Published var isSearchingRoutes: Bool = false
     @Published var isNavigating: Bool = false
@@ -33,6 +36,9 @@ final class NavigationEngine: NSObject, ObservableObject, MKLocalSearchCompleter
     private var voiceService: VoiceAlertService?
     private var currentSegmentIndex: Int = 0
     private var stepCoordinates: [[CLLocationCoordinate2D]] = []
+    private var legRoutes: [MKRoute] = []
+    private var legDestinationNames: [String] = []
+    private var legDestinationCoordinates: [CLLocationCoordinate2D] = []
     private var offRouteCount: Int = 0
     private var isRecalculating: Bool = false
     private var recalculationTask: Task<Void, Never>?
@@ -100,11 +106,30 @@ final class NavigationEngine: NSObject, ObservableObject, MKLocalSearchCompleter
                 return
             }
             let title = completion.title.isEmpty ? (item.name ?? "Destino") : completion.title
+            waypoints = []
             await calculateRoutes(to: item.placemark.coordinate, name: title, from: origin, cameras: cameras, radarEngine: radarEngine, requestToken: token)
         } catch {
             guard token == searchRequestToken else { return }
             searchErrorMessage = "Error buscando destino: \(error.localizedDescription)"
             isSearchingRoutes = false
+        }
+    }
+
+    func resolveCompletionForWaypoint(_ completion: MKLocalSearchCompletion, from origin: CLLocationCoordinate2D?, cameras: [SpeedCamera], radarEngine: RadarAlertEngine) async {
+        let request = MKLocalSearch.Request(completion: completion)
+        if let region = lastSearchRegion {
+            request.region = region
+        }
+        do {
+            let response = try await MKLocalSearch(request: request).start()
+            guard let item = response.mapItems.first else {
+                searchErrorMessage = "No se encontró la parada."
+                return
+            }
+            let title = completion.title.isEmpty ? (item.name ?? "Parada") : completion.title
+            await addWaypoint(RouteWaypoint(name: title, coordinate: item.placemark.coordinate), from: origin, cameras: cameras, radarEngine: radarEngine)
+        } catch {
+            searchErrorMessage = "Error buscando parada: \(error.localizedDescription)"
         }
     }
 
@@ -127,11 +152,52 @@ final class NavigationEngine: NSObject, ObservableObject, MKLocalSearchCompleter
                 isSearchingRoutes = false
                 return
             }
+            waypoints = []
             await calculateRoutes(to: nearest.placemark.coordinate, name: nearest.name ?? query, from: origin, cameras: cameras, radarEngine: radarEngine, requestToken: token)
         } catch {
             guard token == searchRequestToken else { return }
             searchErrorMessage = "Error buscando '\(query)': \(error.localizedDescription)"
             isSearchingRoutes = false
+        }
+    }
+
+    func searchNearestPOIForWaypoint(query: String, from origin: CLLocationCoordinate2D, cameras: [SpeedCamera], radarEngine: RadarAlertEngine) async {
+        let request = MKLocalSearch.Request()
+        request.naturalLanguageQuery = query
+        request.region = MKCoordinateRegion(center: origin, latitudinalMeters: 30_000, longitudinalMeters: 30_000)
+        do {
+            let response = try await MKLocalSearch(request: request).start()
+            let sorted = response.mapItems.sorted { a, b in
+                GeoMath.haversineDistance(origin, a.placemark.coordinate) < GeoMath.haversineDistance(origin, b.placemark.coordinate)
+            }
+            guard let nearest = sorted.first else {
+                searchErrorMessage = "No se encontró '\(query)' cerca."
+                return
+            }
+            await addWaypoint(RouteWaypoint(name: nearest.name ?? query, coordinate: nearest.placemark.coordinate), from: origin, cameras: cameras, radarEngine: radarEngine)
+        } catch {
+            searchErrorMessage = "Error buscando '\(query)': \(error.localizedDescription)"
+        }
+    }
+
+    func addWaypoint(_ wp: RouteWaypoint, from origin: CLLocationCoordinate2D?, cameras: [SpeedCamera], radarEngine: RadarAlertEngine) async {
+        waypoints.append(wp)
+        guard let dest = destinationCoordinate else { return }
+        if isNavigating, let origin {
+            await rebuildActiveMultiLegRoute(from: origin, to: dest)
+            voiceService?.speak("Parada \(wp.name) agregada a la ruta.")
+        } else {
+            await calculateRoutes(to: dest, name: destinationName, from: origin, cameras: cameras, radarEngine: radarEngine)
+        }
+    }
+
+    func removeWaypoint(id: UUID, from origin: CLLocationCoordinate2D?, cameras: [SpeedCamera], radarEngine: RadarAlertEngine) async {
+        waypoints.removeAll { $0.id == id }
+        guard let dest = destinationCoordinate else { return }
+        if isNavigating, let origin {
+            await rebuildActiveMultiLegRoute(from: origin, to: dest)
+        } else {
+            await calculateRoutes(to: dest, name: destinationName, from: origin, cameras: cameras, radarEngine: radarEngine)
         }
     }
 
@@ -164,6 +230,78 @@ final class NavigationEngine: NSObject, ObservableObject, MKLocalSearchCompleter
         searchErrorMessage = nil
         routeOptions = []
 
+        if !waypoints.isEmpty {
+            let stops = waypoints
+            var stopsCoords = [origin]
+            stopsCoords.append(contentsOf: stops.map(\.coordinate))
+            stopsCoords.append(destination)
+
+            var computedLegs: [MKRoute] = []
+            var combinedCoords: [CLLocationCoordinate2D] = []
+            var totalDist = 0.0
+            var totalTime: TimeInterval = 0
+
+            do {
+                for i in 0..<(stopsCoords.count - 1) {
+                    guard token == searchRequestToken else { return }
+                    let req = MKDirections.Request()
+                    req.source = MKMapItem(placemark: MKPlacemark(coordinate: stopsCoords[i]))
+                    req.destination = MKMapItem(placemark: MKPlacemark(coordinate: stopsCoords[i + 1]))
+                    req.transportType = .automobile
+                    req.requestsAlternateRoutes = false
+                    if avoidTolls { req.tollPreference = .avoid }
+                    if avoidHighways { req.highwayPreference = .avoid }
+                    let resp = try await MKDirections(request: req).calculate()
+                    guard token == searchRequestToken else { return }
+                    guard let leg = resp.routes.first else {
+                        searchErrorMessage = "No se pudo trazar el tramo hacia una parada."
+                        isSearchingRoutes = false
+                        return
+                    }
+                    computedLegs.append(leg)
+                    totalDist += leg.distance
+                    totalTime += leg.expectedTravelTime
+                    let legCoords = extractCoords(from: leg.polyline)
+                    if !combinedCoords.isEmpty && !legCoords.isEmpty {
+                        combinedCoords.append(contentsOf: legCoords.dropFirst())
+                    } else {
+                        combinedCoords.append(contentsOf: legCoords)
+                    }
+                }
+
+                guard let firstLeg = computedLegs.first else {
+                    searchErrorMessage = "No se encontraron rutas disponibles."
+                    isSearchingRoutes = false
+                    return
+                }
+                let radarCount = radarEngine.countRadars(along: combinedCoords, cameras: cameras)
+                let tolls = UruguayTollMatcher.tollsAlongRoute(combinedCoords)
+                let stopLabel = stops.count == 1 ? "Con 1 parada" : "Con \(stops.count) paradas"
+                let option = RouteOption(
+                    label: stopLabel,
+                    subtitle: stops.map(\.name).joined(separator: " → "),
+                    route: firstLeg,
+                    radarsOnRouteCount: radarCount,
+                    avoidsTolls: avoidTolls,
+                    avoidsHighways: avoidHighways,
+                    coordinates: combinedCoords,
+                    tollsOnRoute: tolls,
+                    legRoutes: computedLegs,
+                    totalDistanceMeters: totalDist,
+                    totalTravelTimeSeconds: totalTime
+                )
+                routeOptions = [option]
+                selectedOptionID = option.id
+            } catch {
+                guard token == searchRequestToken else { return }
+                searchErrorMessage = "No se pudo calcular la ruta con paradas: \(error.localizedDescription)"
+            }
+            if token == searchRequestToken {
+                isSearchingRoutes = false
+            }
+            return
+        }
+
         let request = MKDirections.Request()
         request.source = MKMapItem(placemark: MKPlacemark(coordinate: origin))
         request.destination = MKMapItem(placemark: MKPlacemark(coordinate: destination))
@@ -183,6 +321,7 @@ final class NavigationEngine: NSObject, ObservableObject, MKLocalSearchCompleter
             for (idx, route) in response.routes.prefix(3).enumerated() {
                 let coords = extractCoords(from: route.polyline)
                 let count = radarEngine.countRadars(along: coords, cameras: cameras)
+                let tolls = UruguayTollMatcher.tollsAlongRoute(coords)
                 let label: String
                 let subtitle: String
                 if idx == 0 {
@@ -199,7 +338,11 @@ final class NavigationEngine: NSObject, ObservableObject, MKLocalSearchCompleter
                     radarsOnRouteCount: count,
                     avoidsTolls: avoidTolls,
                     avoidsHighways: avoidHighways,
-                    coordinates: coords
+                    coordinates: coords,
+                    tollsOnRoute: tolls,
+                    legRoutes: [route],
+                    totalDistanceMeters: route.distance,
+                    totalTravelTimeSeconds: route.expectedTravelTime
                 ))
             }
 
@@ -218,6 +361,44 @@ final class NavigationEngine: NSObject, ObservableObject, MKLocalSearchCompleter
         }
     }
 
+    private func rebuildActiveMultiLegRoute(from origin: CLLocationCoordinate2D, to destination: CLLocationCoordinate2D) async {
+        cancelRecalculation()
+        let stops = waypoints
+        var stopsCoords = [origin]
+        stopsCoords.append(contentsOf: stops.map(\.coordinate))
+        stopsCoords.append(destination)
+
+        var newLegs: [MKRoute] = []
+        for i in 0..<(stopsCoords.count - 1) {
+            if let leg = await fetchRecalculatedRoute(
+                from: stopsCoords[i],
+                to: stopsCoords[i + 1],
+                avoidTolls: avoidTolls,
+                avoidHighways: avoidHighways
+            ) {
+                newLegs.append(leg)
+            } else {
+                searchErrorMessage = "No se pudo recalcular con la parada."
+                return
+            }
+        }
+        guard !newLegs.isEmpty else { return }
+        legRoutes = newLegs
+        legDestinationNames = stops.map(\.name) + [destinationName]
+        legDestinationCoordinates = stops.map(\.coordinate) + [destination]
+        activeLegIndex = 0
+        activeLegDestinationName = legDestinationNames[0]
+        activeRoute = newLegs[0]
+        loadRouteGeometry(newLegs[0])
+        routeGeneration += 1
+        announcedStepThresholds.removeAll()
+        offRouteCount = 0
+        remainingDistanceMeters = newLegs.reduce(0) { $0 + $1.distance }
+        remainingTimeSeconds = newLegs.reduce(0) { $0 + $1.expectedTravelTime }
+        distanceToNextTurnMeters = newLegs[0].steps.first?.distance ?? newLegs[0].distance
+        refreshCurrentStepUI()
+    }
+
     var selectedOption: RouteOption? {
         routeOptions.first(where: { $0.id == selectedOptionID }) ?? routeOptions.first
     }
@@ -227,24 +408,36 @@ final class NavigationEngine: NSObject, ObservableObject, MKLocalSearchCompleter
         cancelRecalculation()
         routeOptions = []
         selectedOptionID = nil
-        activeRoute = chosen.route
         activeGPXCoordinates = []
         isFollowingGPXTrack = false
         gpxTotalDistanceMeters = 0
         gpxMaxProgressFraction = 0
-        loadRouteGeometry(chosen.route)
+
+        let resolvedLegs = chosen.legRoutes.isEmpty ? [chosen.route] : chosen.legRoutes
+        legRoutes = resolvedLegs
+        if resolvedLegs.count == waypoints.count + 1, let dest = destinationCoordinate {
+            legDestinationNames = waypoints.map(\.name) + [destinationName]
+            legDestinationCoordinates = waypoints.map(\.coordinate) + [dest]
+        } else {
+            legDestinationNames = [destinationName]
+            legDestinationCoordinates = destinationCoordinate.map { [$0] } ?? []
+        }
+        activeLegIndex = 0
+        activeLegDestinationName = legDestinationNames.first ?? destinationName
+        activeRoute = resolvedLegs[0]
+        loadRouteGeometry(resolvedLegs[0])
         isNavigating = true
         hasArrived = false
         routeGeneration += 1
         offRouteCount = 0
         announcedStepThresholds.removeAll()
 
-        distanceToNextTurnMeters = chosen.route.steps.first?.distance ?? chosen.route.distance
-        remainingDistanceMeters = chosen.route.distance
-        remainingTimeSeconds = chosen.route.expectedTravelTime
+        distanceToNextTurnMeters = resolvedLegs[0].steps.first?.distance ?? resolvedLegs[0].distance
+        remainingDistanceMeters = chosen.totalDistanceMeters
+        remainingTimeSeconds = chosen.totalTravelTimeSeconds
         refreshCurrentStepUI()
 
-        let etaText = GeoMath.formatDuration(chosen.route.expectedTravelTime)
+        let etaText = GeoMath.formatDuration(chosen.totalTravelTimeSeconds)
         voiceService?.speak("Iniciando ruta hacia \(destinationName). Tiempo estimado \(etaText).", force: true)
     }
 
@@ -252,6 +445,12 @@ final class NavigationEngine: NSObject, ObservableObject, MKLocalSearchCompleter
         guard track.coordinates.count >= 2 else { return }
         cancelRecalculation()
         activeRoute = nil
+        legRoutes = []
+        legDestinationNames = []
+        legDestinationCoordinates = []
+        waypoints = []
+        activeLegIndex = 0
+        activeLegDestinationName = ""
         routeOptions = []
         selectedOptionID = nil
         activeGPXCoordinates = track.coordinates
@@ -290,6 +489,12 @@ final class NavigationEngine: NSObject, ObservableObject, MKLocalSearchCompleter
         activeRouteCoordinates = []
         activeGPXCoordinates = []
         stepCoordinates = []
+        legRoutes = []
+        legDestinationNames = []
+        legDestinationCoordinates = []
+        waypoints = []
+        activeLegIndex = 0
+        activeLegDestinationName = ""
         currentSegmentIndex = 0
         activeStepIndex = 0
         routeOptions = []
@@ -370,24 +575,54 @@ final class NavigationEngine: NSObject, ObservableObject, MKLocalSearchCompleter
             loadRouteGeometry(route)
         }
 
-        // Check arrival
-        if let dest = destinationCoordinate, GeoMath.haversineDistance(coord, dest) < 40.0 {
-            cancelRecalculation()
-            hasArrived = true
-            isNavigating = false
-            activeRoute = nil
-            activeRouteCoordinates = []
-            activeGPXCoordinates = []
-            stepCoordinates = []
-            destinationCoordinate = nil
-            currentManeuver = .arrive
-            currentInstruction = "Llegaste a \(destinationName)"
-            distanceToNextTurnMeters = 0
-            remainingDistanceMeters = 0
-            remainingTimeSeconds = 0
-            routeGeneration += 1
-            voiceService?.speak("Llegaste a tu destino: \(destinationName)", force: true)
-            return
+        // Check arrival at active leg (intermediate waypoint or final destination)
+        let currentLegDest: CLLocationCoordinate2D? = legDestinationCoordinates.indices.contains(activeLegIndex)
+            ? legDestinationCoordinates[activeLegIndex]
+            : destinationCoordinate
+        if let legDest = currentLegDest, GeoMath.haversineDistance(coord, legDest) < 45.0 {
+            if activeLegIndex < legRoutes.count - 1 {
+                let finishedName = legDestinationNames.indices.contains(activeLegIndex) ? legDestinationNames[activeLegIndex] : "parada"
+                activeLegIndex += 1
+                if !waypoints.isEmpty {
+                    waypoints.removeFirst()
+                }
+                let nextName = legDestinationNames.indices.contains(activeLegIndex) ? legDestinationNames[activeLegIndex] : destinationName
+                activeLegDestinationName = nextName
+                let nextRoute = legRoutes[activeLegIndex]
+                activeRoute = nextRoute
+                cancelRecalculation()
+                loadRouteGeometry(nextRoute)
+                routeGeneration += 1
+                offRouteCount = 0
+                announcedStepThresholds.removeAll()
+                distanceToNextTurnMeters = nextRoute.steps.first?.distance ?? nextRoute.distance
+                refreshCurrentStepUI()
+                voiceService?.speak("Llegaste a la parada \(finishedName). Continuando hacia \(nextName).", force: true)
+                return
+            } else if GeoMath.haversineDistance(coord, legDest) < 40.0 {
+                cancelRecalculation()
+                hasArrived = true
+                isNavigating = false
+                activeRoute = nil
+                activeRouteCoordinates = []
+                activeGPXCoordinates = []
+                stepCoordinates = []
+                legRoutes = []
+                legDestinationNames = []
+                legDestinationCoordinates = []
+                waypoints = []
+                activeLegIndex = 0
+                activeLegDestinationName = ""
+                destinationCoordinate = nil
+                currentManeuver = .arrive
+                currentInstruction = "Llegaste a \(destinationName)"
+                distanceToNextTurnMeters = 0
+                remainingDistanceMeters = 0
+                remainingTimeSeconds = 0
+                routeGeneration += 1
+                voiceService?.speak("Llegaste a tu destino: \(destinationName)", force: true)
+                return
+            }
         }
 
         // Track rider along current step segment (maneuver of activeStepIndex occurs at END of currentSegmentIndex)
@@ -418,12 +653,14 @@ final class NavigationEngine: NSObject, ObservableObject, MKLocalSearchCompleter
         }
 
         let isOnFinalStep = (currentSegmentIndex == allSteps.count - 1)
+        var currentLegRemaining: Double
         if isOnFinalStep {
             activeStepIndex = allSteps.count - 1
             currentManeuver = .arrive
-            currentInstruction = "Llegada a \(destinationName)"
+            let label = activeLegDestinationName.isEmpty ? destinationName : activeLegDestinationName
+            currentInstruction = "Llegada a \(label)"
             distanceToNextTurnMeters = currentSegInfo.remainingMeters
-            remainingDistanceMeters = currentSegInfo.remainingMeters
+            currentLegRemaining = currentSegInfo.remainingMeters
         } else {
             activeStepIndex = min(currentSegmentIndex + 1, allSteps.count - 1)
             refreshCurrentStepUI()
@@ -432,11 +669,16 @@ final class NavigationEngine: NSObject, ObservableObject, MKLocalSearchCompleter
             for i in activeStepIndex..<allSteps.count {
                 remDist += allSteps[i].distance
             }
-            remainingDistanceMeters = remDist
+            currentLegRemaining = remDist
         }
 
+        let extraLegs = activeLegIndex + 1 < legRoutes.count ? Array(legRoutes[(activeLegIndex + 1)...]) : []
+        let extraDistance = extraLegs.reduce(0.0) { $0 + $1.distance }
+        let extraTime = extraLegs.reduce(0.0) { $0 + $1.expectedTravelTime }
+
+        remainingDistanceMeters = currentLegRemaining + extraDistance
         let avgSpeedMps = max(8.0, route.distance / max(1.0, route.expectedTravelTime))
-        remainingTimeSeconds = remainingDistanceMeters / avgSpeedMps
+        remainingTimeSeconds = (currentLegRemaining / avgSpeedMps) + extraTime
 
         // Voice turn prompts at 500m, 150m, and speed-adaptive "Ahora"
         let promptKey = isOnFinalStep ? -1 : activeStepIndex
@@ -461,19 +703,20 @@ final class NavigationEngine: NSObject, ObservableObject, MKLocalSearchCompleter
         if offDist > 65.0 {
             offRouteCount += 1
             if offRouteCount >= 4 && !isRecalculating && Date().timeIntervalSince(lastRecalculationAt) >= 15.0,
-               let dest = destinationCoordinate {
+               let targetDest = currentLegDest {
                 offRouteCount = 0
                 isRecalculating = true
                 lastRecalculationAt = Date()
                 recalculationToken += 1
                 let token = recalculationToken
+                let legSnapshot = activeLegIndex
                 let avoidTollsSnap = avoidTolls
                 let avoidHighwaysSnap = avoidHighways
                 voiceService?.speak("Recalculando ruta", force: true)
                 recalculationTask = Task { [weak self] in
                     let newRoute = await self?.fetchRecalculatedRoute(
                         from: coord,
-                        to: dest,
+                        to: targetDest,
                         avoidTolls: avoidTollsSnap,
                         avoidHighways: avoidHighwaysSnap
                     )
@@ -489,12 +732,18 @@ final class NavigationEngine: NSObject, ObservableObject, MKLocalSearchCompleter
                         return
                     }
                     if let newRoute {
+                        if self.legRoutes.indices.contains(legSnapshot) {
+                            self.legRoutes[legSnapshot] = newRoute
+                        } else {
+                            self.legRoutes = [newRoute]
+                        }
                         self.activeRoute = newRoute
                         self.loadRouteGeometry(newRoute)
                         self.routeGeneration += 1
                         self.announcedStepThresholds.removeAll()
-                        self.remainingDistanceMeters = newRoute.distance
-                        self.remainingTimeSeconds = newRoute.expectedTravelTime
+                        let tailLegs = self.activeLegIndex + 1 < self.legRoutes.count ? Array(self.legRoutes[(self.activeLegIndex + 1)...]) : []
+                        self.remainingDistanceMeters = newRoute.distance + tailLegs.reduce(0) { $0 + $1.distance }
+                        self.remainingTimeSeconds = newRoute.expectedTravelTime + tailLegs.reduce(0) { $0 + $1.expectedTravelTime }
                         self.distanceToNextTurnMeters = newRoute.steps.first?.distance ?? newRoute.distance
                         self.refreshCurrentStepUI()
                     }
@@ -527,8 +776,27 @@ final class NavigationEngine: NSObject, ObservableObject, MKLocalSearchCompleter
         return try? await MKDirections(request: request).calculate().routes.first
     }
 
+    private func remainingCombinedCoordinates() -> [CLLocationCoordinate2D] {
+        guard !legRoutes.isEmpty, activeLegIndex < legRoutes.count else {
+            return activeRoute.map { extractCoords(from: $0.polyline) } ?? []
+        }
+        var combined: [CLLocationCoordinate2D] = []
+        for idx in activeLegIndex..<legRoutes.count {
+            let coords = extractCoords(from: legRoutes[idx].polyline)
+            if !combined.isEmpty && !coords.isEmpty {
+                combined.append(contentsOf: coords.dropFirst())
+            } else {
+                combined.append(contentsOf: coords)
+            }
+        }
+        return combined
+    }
+
     private func loadRouteGeometry(_ route: MKRoute) {
-        activeRouteCoordinates = extractCoords(from: route.polyline)
+        activeRouteCoordinates = remainingCombinedCoordinates()
+        if activeRouteCoordinates.isEmpty {
+            activeRouteCoordinates = extractCoords(from: route.polyline)
+        }
         stepCoordinates = route.steps.map { extractCoords(from: $0.polyline) }
         currentSegmentIndex = 0
         activeStepIndex = route.steps.count > 1 ? 1 : 0

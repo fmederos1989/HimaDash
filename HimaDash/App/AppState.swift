@@ -4,6 +4,17 @@ import SwiftData
 import CoreLocation
 import UIKit
 
+struct PendingIncomingFile: Identifiable {
+    enum Kind {
+        case gpx(track: ImportedTrackDTO?, cameras: [ImportedCameraDTO])
+        case csv(cameras: [ImportedCameraDTO])
+        case backup(HimaDashBackup)
+    }
+    let id = UUID()
+    let filename: String
+    let kind: Kind
+}
+
 @MainActor
 final class AppState: ObservableObject {
     let locationEngine = LocationEngine()
@@ -18,13 +29,29 @@ final class AppState: ObservableObject {
     let safetyService = SafetyService()
     let musicService = MusicControlService()
     let updateService = AppUpdateService()
+    let tollMonitor = TollAlertMonitor()
+    let maintenanceNotificationService = MaintenanceNotificationService()
+    let voiceSearchService = VoiceSearchService()
 
     @Published var selectedTab: Int = 0
     @Published var showQuickReportSheet: Bool = false
+    @Published var quickReportOverrideCoordinate: CLLocationCoordinate2D?
+    @Published var pendingIncomingFile: PendingIncomingFile?
     @Published var isPocketModeActive: Bool = false
     @Published var isPreparingOffline: Bool = false
     @Published var offlinePrepStatus: String?
     @Published var toastMessage: String?
+    @Published var mapDisplayTheme: MapDisplayTheme = {
+        let raw = UserDefaults.standard.string(forKey: "com.himadash.mapDisplayTheme") ?? ""
+        return MapDisplayTheme(rawValue: raw) ?? .dark
+    }() {
+        didSet {
+            UserDefaults.standard.set(mapDisplayTheme.rawValue, forKey: "com.himadash.mapDisplayTheme")
+        }
+    }
+    var isDaySunModeActive: Bool {
+        mapDisplayTheme.isDaylightActive()
+    }
     var lastMapSnapshot: UIImage?
     @Published var motorcycleOdometerKm: Double = {
         if UserDefaults.standard.object(forKey: "com.himadash.motoOdometerKm") != nil {
@@ -34,6 +61,9 @@ final class AppState: ObservableObject {
     }() {
         didSet {
             UserDefaults.standard.set(motorcycleOdometerKm, forKey: "com.himadash.motoOdometerKm")
+            if isWired {
+                syncMaintenanceNotifications()
+            }
         }
     }
 
@@ -58,6 +88,9 @@ final class AppState: ObservableObject {
         safetyService.objectWillChange.sink { _ in forward() }.store(in: &cancellables)
         musicService.objectWillChange.sink { _ in forward() }.store(in: &cancellables)
         updateService.objectWillChange.sink { _ in forward() }.store(in: &cancellables)
+        tollMonitor.objectWillChange.sink { _ in forward() }.store(in: &cancellables)
+        maintenanceNotificationService.objectWillChange.sink { _ in forward() }.store(in: &cancellables)
+        voiceSearchService.objectWillChange.sink { _ in forward() }.store(in: &cancellables)
 
         // Forward ONLY non-frame tripperManager properties so video/preview ticks never stall map gestures.
         tripperManager.$connectionState.dropFirst().sink { _ in forward() }.store(in: &cancellables)
@@ -83,6 +116,12 @@ final class AppState: ObservableObject {
         } else {
             UIApplication.shared.isIdleTimerDisabled = false
         }
+        syncRideTelemetryNeed()
+    }
+
+    private func syncRideTelemetryNeed() {
+        let needed = recorder.isRecording || navigationEngine.isNavigating || (isSceneActive && locationEngine.speedKmh >= 5.0)
+        safetyService.isRideTelemetryNeeded = needed
     }
 
     func configure(modelContext: ModelContext) {
@@ -114,6 +153,7 @@ final class AppState: ObservableObject {
             queue: .main
         ) { [weak self] _ in
             Task { @MainActor [weak self] in
+                self?.recorder.saveCheckpointNow()
                 self?.syncIdleTimer(isActive: false)
             }
         }
@@ -125,12 +165,24 @@ final class AppState: ObservableObject {
         voiceService.shouldKeepAudioSessionActive = { [weak self] in
             self?.tripperManager.isBackgroundKeepAliveActive == true
         }
+        voiceSearchService.onAudioSessionShouldRestore = { [weak self] in
+            self?.syncRideTelemetryNeed()
+        }
+        recorder.onRecordingStarted = { [weak self] in
+            self?.safetyService.resetRideTelemetryPeaks()
+            self?.syncRideTelemetryNeed()
+        }
+        recorder.peakTelemetryProvider = { [weak self] in
+            guard let s = self?.safetyService else { return (0, 0, 1.0) }
+            return (s.maxLeftLeanDegrees, s.maxRightLeanDegrees, s.maxGForce)
+        }
         recorder.onRouteSaved = { [weak self] saved in
             guard let self else { return }
             let km = saved.distanceMeters / 1000.0
             if km.isFinite && km > 0 {
                 self.motorcycleOdometerKm += km
             }
+            self.syncRideTelemetryNeed()
         }
         safetyService.onSpeakAlert = { [weak self] msg in
             self?.voiceService.speak(msg, force: true)
@@ -146,6 +198,7 @@ final class AppState: ObservableObject {
         navigationEngine.$isNavigating.dropFirst().sink { [weak self] isNav in
             guard let self else { return }
             self.syncBackgroundLocationTracking()
+            self.syncRideTelemetryNeed()
             self.locationEngine.isNavigationActive = isNav
             if isNav {
                 self.locationEngine.alignHeadingToRouteIfStationary(self.navigationEngine.activeRouteCoordinates)
@@ -153,6 +206,7 @@ final class AppState: ObservableObject {
         }.store(in: &cancellables)
         recorder.$isRecording.dropFirst().sink { [weak self] _ in
             self?.syncBackgroundLocationTracking()
+            self?.syncRideTelemetryNeed()
         }.store(in: &cancellables)
         recorder.$autoRecordEnabled.dropFirst().sink { [weak self] _ in
             self?.syncBackgroundLocationTracking()
@@ -161,12 +215,14 @@ final class AppState: ObservableObject {
             self?.syncBackgroundLocationTracking()
         }.store(in: &cancellables)
         syncBackgroundLocationTracking()
+        syncRideTelemetryNeed()
 
         locationEngine.onLocationUpdate = { [weak self] location in
             guard let self else { return }
             if !self.locationEngine.isSimulating {
                 self.recorder.ingestLocation(location)
             }
+            self.syncRideTelemetryNeed()
             self.roadSpeedService.update(location: location)
             self.radarEngine.update(
                 location: location,
@@ -174,6 +230,13 @@ final class AppState: ObservableObject {
                 courseDegrees: self.locationEngine.courseDegrees,
                 cameras: self.cachedCameras,
                 routeCoordinates: self.navigationEngine.activeRouteCoordinates
+            )
+            self.tollMonitor.update(
+                location: location.coordinate,
+                courseDegrees: self.locationEngine.courseDegrees,
+                speedKmh: self.locationEngine.speedKmh,
+                routeCoordinates: self.navigationEngine.activeRouteCoordinates,
+                voiceService: self.voiceService
             )
             let wasArrived = self.navigationEngine.hasArrived
             self.navigationEngine.updateProgress(
@@ -254,6 +317,8 @@ final class AppState: ObservableObject {
         // Seed sample radars and default Himalayan 450 maintenance items if empty
         seedInitialSampleIfEmpty()
         seedDefaultGarageIfEmpty()
+        recorder.checkForInterruptedRecording()
+        syncMaintenanceNotifications()
 
         // Silently check SideStore/AltStore source for updates (throttled to every 6h)
         Task { [weak self] in
@@ -452,5 +517,131 @@ final class AppState: ObservableObject {
 
     func allCamerasSnapshot() -> [SpeedCamera] {
         cachedCameras
+    }
+
+    func syncMaintenanceNotifications() {
+        guard let modelContext else { return }
+        let items = (try? modelContext.fetch(FetchDescriptor<MaintenanceItem>())) ?? []
+        maintenanceNotificationService.syncNotifications(items: items, currentOdometerKm: motorcycleOdometerKm)
+    }
+
+    func currentTankRangeStatus() -> GarageStats.TankRangeStatus {
+        guard let modelContext else {
+            return GarageStats.remainingTankStatus(currentOdometerKm: motorcycleOdometerKm, entries: [])
+        }
+        let entries = (try? modelContext.fetch(FetchDescriptor<FuelLogEntry>())) ?? []
+        return GarageStats.remainingTankStatus(currentOdometerKm: motorcycleOdometerKm, entries: entries)
+    }
+
+    func cycleMapDisplayTheme() {
+        mapDisplayTheme = mapDisplayTheme.next
+        showToast("Mapa: \(mapDisplayTheme.displayName)")
+    }
+
+    func handleIncomingFile(_ url: URL) {
+        let secured = url.startAccessingSecurityScopedResource()
+        defer { if secured { url.stopAccessingSecurityScopedResource() } }
+        let ext = url.pathExtension.lowercased()
+        let filename = url.lastPathComponent
+        guard let data = try? Data(contentsOf: url), !data.isEmpty else {
+            showToast("No se pudo leer '\(filename)'")
+            return
+        }
+
+        if ext == "gpx" {
+            let track = GPXService.parseGPXTrack(data: data)
+            let cams = GPXService.parseGPXWaypoints(data: data, source: .importedGPX)
+            if track == nil && cams.isEmpty {
+                showToast("El archivo GPX no contiene ruta ni radares válidos.")
+                return
+            }
+            if track != nil && !cams.isEmpty {
+                pendingIncomingFile = PendingIncomingFile(filename: filename, kind: .gpx(track: track, cameras: cams))
+            } else if let track {
+                selectedTab = 0
+                navigationEngine.startFollowingGPXTrack(track)
+                locationEngine.setBackgroundTrackingEnabled(true)
+                prepareRouteOffline(coords: track.coordinates)
+                showToast("Siguiendo traza GPX: \(track.name)")
+            } else {
+                let res = importCameras(cams)
+                selectedTab = 3
+                showToast("GPX importado: +\(res.added) radares")
+            }
+        } else if ext == "csv" {
+            let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1) ?? ""
+            let cams = GPXService.parseCSVRadars(text: text)
+            guard !cams.isEmpty else {
+                showToast("No se encontraron radares válidos en '\(filename)'.")
+                return
+            }
+            let res = importCameras(cams)
+            selectedTab = 3
+            showToast("CSV importado: +\(res.added) radares")
+        } else if ext == "json" {
+            guard let backup = try? BackupService.decodeBackup(from: data) else {
+                showToast("El archivo JSON no es un backup válido de HimaDash.")
+                return
+            }
+            pendingIncomingFile = PendingIncomingFile(filename: filename, kind: .backup(backup))
+        } else {
+            showToast("Formato no soportado: .\(ext)")
+        }
+    }
+
+    func applyIncomingFileChoice(followTrack: Bool, importCamerasFlag: Bool) {
+        guard let pending = pendingIncomingFile else { return }
+        pendingIncomingFile = nil
+        switch pending.kind {
+        case .gpx(let track, let cameras):
+            if importCamerasFlag && !cameras.isEmpty {
+                let res = importCameras(cameras)
+                showToast("GPX: +\(res.added) radares cargados")
+            }
+            if followTrack, let track {
+                selectedTab = 0
+                navigationEngine.startFollowingGPXTrack(track)
+                locationEngine.setBackgroundTrackingEnabled(true)
+                prepareRouteOffline(coords: track.coordinates)
+            } else if importCamerasFlag && !followTrack {
+                selectedTab = 3
+            }
+        case .csv(let cameras):
+            if importCamerasFlag {
+                let res = importCameras(cameras)
+                selectedTab = 3
+                showToast("CSV: +\(res.added) radares cargados")
+            }
+        case .backup:
+            break
+        }
+    }
+
+    func confirmIncomingBackupRestore() {
+        guard let pending = pendingIncomingFile,
+              case .backup(let backup) = pending.kind,
+              let modelContext else {
+            pendingIncomingFile = nil
+            return
+        }
+        pendingIncomingFile = nil
+        do {
+            let summary = try BackupService.importBackup(
+                backup,
+                into: modelContext,
+                currentOdometerKm: motorcycleOdometerKm,
+                onOdometerUpdate: { [weak self] newOdo in
+                    self?.motorcycleOdometerKm = newOdo
+                },
+                onFuelPriceUpdate: { newPrice in
+                    UserDefaults.standard.set(newPrice, forKey: "himadash.fuel.pricePerLiter")
+                }
+            )
+            refreshCameraCache()
+            syncMaintenanceNotifications()
+            showToast(summary.summaryText)
+        } catch {
+            showToast("Error restaurando backup: \(error.localizedDescription)")
+        }
     }
 }

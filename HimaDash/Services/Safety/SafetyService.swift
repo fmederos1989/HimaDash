@@ -33,14 +33,83 @@ struct CrashDetectionEvaluator: Sendable {
     }
 }
 
+struct LeanAngleEstimator: Sendable {
+    var zeroOffsetDegrees: Double
+    private(set) var currentLeanDegrees: Double = 0
+    private(set) var maxLeftLeanDegrees: Double = 0
+    private(set) var maxRightLeanDegrees: Double = 0
+    private(set) var currentGForce: Double = 1.0
+    private(set) var maxGForce: Double = 1.0
+    private var hasSample = false
+
+    init(zeroOffsetDegrees: Double = 0) {
+        self.zeroOffsetDegrees = zeroOffsetDegrees.isFinite ? zeroOffsetDegrees : 0
+    }
+
+    mutating func ingest(rollRadians: Double, totalGForce: Double, speedKmh: Double) {
+        guard rollRadians.isFinite, totalGForce.isFinite else { return }
+        let rawDeg = rollRadians * 180.0 / .pi
+        let calibrated = rawDeg - zeroOffsetDegrees
+        let clamped = max(-65.0, min(65.0, calibrated))
+        if hasSample {
+            let alpha = 0.28
+            currentLeanDegrees += (clamped - currentLeanDegrees) * alpha
+            currentGForce += (totalGForce - currentGForce) * alpha
+        } else {
+            currentLeanDegrees = clamped
+            currentGForce = totalGForce
+            hasSample = true
+        }
+
+        if speedKmh >= 8.0 {
+            if currentLeanDegrees < 0 {
+                maxLeftLeanDegrees = max(maxLeftLeanDegrees, abs(currentLeanDegrees))
+            } else {
+                maxRightLeanDegrees = max(maxRightLeanDegrees, currentLeanDegrees)
+            }
+            maxGForce = max(maxGForce, min(6.0, totalGForce))
+        }
+    }
+
+    mutating func calibrateZero(rawRollRadians: Double) {
+        guard rawRollRadians.isFinite else { return }
+        zeroOffsetDegrees = rawRollRadians * 180.0 / .pi
+        currentLeanDegrees = 0
+    }
+
+    mutating func resetSessionPeaks() {
+        maxLeftLeanDegrees = 0
+        maxRightLeanDegrees = 0
+        maxGForce = 1.0
+    }
+}
+
 @MainActor
 final class SafetyService: ObservableObject {
     @Published var isCrashDetectionEnabled: Bool = false {
         didSet {
             UserDefaults.standard.set(isCrashDetectionEnabled, forKey: Self.enabledKey)
-            if isCrashDetectionEnabled { startMonitoring() } else { stopMonitoring() }
+            syncMotionUpdates()
         }
     }
+    @Published var isTelemetryEnabled: Bool = true {
+        didSet {
+            UserDefaults.standard.set(isTelemetryEnabled, forKey: Self.telemetryEnabledKey)
+            syncMotionUpdates()
+        }
+    }
+    @Published var leanZeroOffsetDegrees: Double = 0 {
+        didSet {
+            UserDefaults.standard.set(leanZeroOffsetDegrees, forKey: Self.leanOffsetKey)
+            leanEstimator.zeroOffsetDegrees = leanZeroOffsetDegrees
+        }
+    }
+    @Published var leanAngleDegrees: Double = 0
+    @Published var maxLeftLeanDegrees: Double = 0
+    @Published var maxRightLeanDegrees: Double = 0
+    @Published var currentGForce: Double = 1.0
+    @Published var maxGForce: Double = 1.0
+
     @Published var emergencyContactName: String = "" {
         didSet { UserDefaults.standard.set(emergencyContactName, forKey: Self.contactNameKey) }
     }
@@ -52,6 +121,14 @@ final class SafetyService: ObservableObject {
     @Published var countdownSecondsRemaining: Int = 30
     @Published var lastSOSLocation: CLLocationCoordinate2D?
 
+    var isRideTelemetryNeeded: Bool = false {
+        didSet {
+            if oldValue != isRideTelemetryNeeded {
+                syncMotionUpdates()
+            }
+        }
+    }
+
     var onSpeakAlert: ((String) -> Void)?
     var currentSpeedProvider: (() -> Double)?
     var currentLocationProvider: (() -> CLLocationCoordinate2D?)?
@@ -59,42 +136,108 @@ final class SafetyService: ObservableObject {
     private let motionManager = CMMotionManager()
     private var countdownTimer: Timer?
     private var crashEvaluator = CrashDetectionEvaluator()
+    private var leanEstimator = LeanAngleEstimator()
+    private var lastRawRollRadians: Double = 0
 
     private static let enabledKey = "com.himadash.safety.crashEnabled"
+    private static let telemetryEnabledKey = "com.himadash.safety.telemetryEnabled"
+    private static let leanOffsetKey = "com.himadash.safety.leanZeroOffset"
     private static let contactNameKey = "com.himadash.safety.contactName"
     private static let contactPhoneKey = "com.himadash.safety.contactPhone"
 
     init() {
         isCrashDetectionEnabled = UserDefaults.standard.bool(forKey: Self.enabledKey)
+        if UserDefaults.standard.object(forKey: Self.telemetryEnabledKey) != nil {
+            isTelemetryEnabled = UserDefaults.standard.bool(forKey: Self.telemetryEnabledKey)
+        } else {
+            isTelemetryEnabled = true
+        }
+        let savedOffset = UserDefaults.standard.double(forKey: Self.leanOffsetKey)
+        leanZeroOffsetDegrees = savedOffset.isFinite ? savedOffset : 0
+        leanEstimator = LeanAngleEstimator(zeroOffsetDegrees: leanZeroOffsetDegrees)
         emergencyContactName = UserDefaults.standard.string(forKey: Self.contactNameKey) ?? ""
         emergencyContactPhone = UserDefaults.standard.string(forKey: Self.contactPhoneKey) ?? ""
-        if isCrashDetectionEnabled {
-            startMonitoring()
-        }
+        syncMotionUpdates()
     }
 
     deinit {
         countdownTimer?.invalidate()
+        motionManager.stopDeviceMotionUpdates()
         motionManager.stopAccelerometerUpdates()
     }
 
-    func startMonitoring() {
-        guard motionManager.isAccelerometerAvailable, !motionManager.isAccelerometerActive else { return }
-        motionManager.accelerometerUpdateInterval = 0.2
-        motionManager.startAccelerometerUpdates(to: .main) { [weak self] data, _ in
-            guard let self, let acc = data?.acceleration else { return }
-            guard !self.isCrashCountdownActive else { return }
-            let gForce = sqrt(acc.x * acc.x + acc.y * acc.y + acc.z * acc.z)
-            let speed = self.currentSpeedProvider?() ?? 0
-            if self.crashEvaluator.ingest(gForce: gForce, speedKmh: speed, at: Date()) {
-                self.triggerCrashAlert()
+    func syncMotionUpdates() {
+        let shouldRunTelemetry = isTelemetryEnabled && isRideTelemetryNeeded
+        let shouldRun = isCrashDetectionEnabled || shouldRunTelemetry
+        guard shouldRun else {
+            stopMonitoring()
+            return
+        }
+
+        if motionManager.isDeviceMotionAvailable {
+            if motionManager.isAccelerometerActive {
+                motionManager.stopAccelerometerUpdates()
+            }
+            guard !motionManager.isDeviceMotionActive else { return }
+            motionManager.deviceMotionUpdateInterval = 0.1
+            motionManager.startDeviceMotionUpdates(to: .main) { [weak self] motion, _ in
+                guard let self, let motion else { return }
+                let g = motion.gravity
+                let u = motion.userAcceleration
+                let totalG = sqrt((g.x + u.x) * (g.x + u.x) + (g.y + u.y) * (g.y + u.y) + (g.z + u.z) * (g.z + u.z))
+                let speed = self.currentSpeedProvider?() ?? 0
+                let roll = motion.attitude.roll
+                self.lastRawRollRadians = roll
+
+                if self.isCrashDetectionEnabled && !self.isCrashCountdownActive {
+                    if self.crashEvaluator.ingest(gForce: totalG, speedKmh: speed, at: Date()) {
+                        self.triggerCrashAlert()
+                    }
+                }
+                if self.isTelemetryEnabled {
+                    self.leanEstimator.ingest(rollRadians: roll, totalGForce: totalG, speedKmh: speed)
+                    self.leanAngleDegrees = self.leanEstimator.currentLeanDegrees
+                    self.maxLeftLeanDegrees = self.leanEstimator.maxLeftLeanDegrees
+                    self.maxRightLeanDegrees = self.leanEstimator.maxRightLeanDegrees
+                    self.currentGForce = self.leanEstimator.currentGForce
+                    self.maxGForce = self.leanEstimator.maxGForce
+                }
+            }
+        } else if isCrashDetectionEnabled && motionManager.isAccelerometerAvailable && !motionManager.isAccelerometerActive {
+            motionManager.accelerometerUpdateInterval = 0.2
+            motionManager.startAccelerometerUpdates(to: .main) { [weak self] data, _ in
+                guard let self, let acc = data?.acceleration else { return }
+                guard !self.isCrashCountdownActive else { return }
+                let gForce = sqrt(acc.x * acc.x + acc.y * acc.y + acc.z * acc.z)
+                let speed = self.currentSpeedProvider?() ?? 0
+                if self.crashEvaluator.ingest(gForce: gForce, speedKmh: speed, at: Date()) {
+                    self.triggerCrashAlert()
+                }
             }
         }
     }
 
+    func startMonitoring() {
+        syncMotionUpdates()
+    }
+
     func stopMonitoring() {
+        motionManager.stopDeviceMotionUpdates()
         motionManager.stopAccelerometerUpdates()
         crashEvaluator.reset()
+    }
+
+    func calibrateLeanZero() {
+        leanEstimator.calibrateZero(rawRollRadians: lastRawRollRadians)
+        leanZeroOffsetDegrees = leanEstimator.zeroOffsetDegrees
+        leanAngleDegrees = 0
+    }
+
+    func resetRideTelemetryPeaks() {
+        leanEstimator.resetSessionPeaks()
+        maxLeftLeanDegrees = 0
+        maxRightLeanDegrees = 0
+        maxGForce = 1.0
     }
 
     func triggerCrashAlert() {

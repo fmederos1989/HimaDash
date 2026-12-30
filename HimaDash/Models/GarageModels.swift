@@ -42,6 +42,9 @@ final class MaintenanceItem {
     var title: String
     var categoryRaw: String
     var intervalKm: Double
+    var intervalMonths: Int = 0
+    var reminderLeadKm: Double = 200
+    var reminderLeadDays: Int = 15
     var lastDoneKm: Double
     var lastDoneDate: Date
     var dueDate: Date?
@@ -52,6 +55,9 @@ final class MaintenanceItem {
         title: String,
         category: MaintenanceCategory,
         intervalKm: Double,
+        intervalMonths: Int = 0,
+        reminderLeadKm: Double = 200,
+        reminderLeadDays: Int = 15,
         lastDoneKm: Double,
         lastDoneDate: Date = Date(),
         dueDate: Date? = nil,
@@ -61,6 +67,9 @@ final class MaintenanceItem {
         self.title = title
         self.categoryRaw = category.rawValue
         self.intervalKm = intervalKm
+        self.intervalMonths = intervalMonths
+        self.reminderLeadKm = reminderLeadKm
+        self.reminderLeadDays = reminderLeadDays
         self.lastDoneKm = lastDoneKm
         self.lastDoneDate = lastDoneDate
         self.dueDate = dueDate
@@ -72,8 +81,41 @@ final class MaintenanceItem {
         set { categoryRaw = newValue.rawValue }
     }
 
+    func nextDueKm() -> Double? {
+        guard intervalKm > 0 else { return nil }
+        return lastDoneKm + intervalKm
+    }
+
     func remainingKm(currentOdo: Double) -> Double {
         (lastDoneKm + intervalKm) - currentOdo
+    }
+
+    func remainingDays(from now: Date = Date()) -> Int? {
+        guard let dueDate else { return nil }
+        let start = Calendar.current.startOfDay(for: now)
+        let target = Calendar.current.startOfDay(for: dueDate)
+        return Calendar.current.dateComponents([.day], from: start, to: target).day
+    }
+
+    func isOverdue(currentOdo: Double, now: Date = Date()) -> Bool {
+        if intervalKm > 0 && remainingKm(currentOdo: currentOdo) <= 0 {
+            return true
+        }
+        if let days = remainingDays(from: now), days < 0 {
+            return true
+        }
+        return false
+    }
+
+    func isDueSoon(currentOdo: Double, now: Date = Date()) -> Bool {
+        if isOverdue(currentOdo: currentOdo, now: now) { return false }
+        if intervalKm > 0 && remainingKm(currentOdo: currentOdo) <= max(50, reminderLeadKm) {
+            return true
+        }
+        if let days = remainingDays(from: now), days <= max(1, reminderLeadDays) {
+            return true
+        }
+        return false
     }
 
     func progressFraction(currentOdo: Double) -> Double {
@@ -84,13 +126,53 @@ final class MaintenanceItem {
 
     static func defaultHimalayan450Items(currentOdoKm: Double) -> [MaintenanceItem] {
         [
-            MaintenanceItem(title: "Lubricar y tensar cadena", category: .chain, intervalKm: 600, lastDoneKm: max(0, currentOdoKm - 320)),
-            MaintenanceItem(title: "Cambio de aceite y filtro", category: .oil, intervalKm: 5000, lastDoneKm: max(0, currentOdoKm - 2100)),
-            MaintenanceItem(title: "Presión y desgaste de cubiertas", category: .tires, intervalKm: 1000, lastDoneKm: max(0, currentOdoKm - 450)),
-            MaintenanceItem(title: "Revisión pastillas de freno", category: .brakes, intervalKm: 5000, lastDoneKm: max(0, currentOdoKm - 2100)),
-            MaintenanceItem(title: "Service oficial Royal Enfield", category: .service, intervalKm: 10000, lastDoneKm: max(0, currentOdoKm - 4200)),
-            MaintenanceItem(title: "Vencimiento SOA / Patente", category: .documents, intervalKm: 0, lastDoneKm: currentOdoKm, dueDate: Calendar.current.date(byAdding: .day, value: 90, to: Date()), notes: "Recordatorio anual")
+            MaintenanceItem(title: "Lubricar y tensar cadena", category: .chain, intervalKm: 600, reminderLeadKm: 100, lastDoneKm: max(0, currentOdoKm - 320)),
+            MaintenanceItem(title: "Cambio de aceite y filtro", category: .oil, intervalKm: 5000, reminderLeadKm: 300, lastDoneKm: max(0, currentOdoKm - 2100)),
+            MaintenanceItem(title: "Presión y desgaste de cubiertas", category: .tires, intervalKm: 1000, reminderLeadKm: 150, lastDoneKm: max(0, currentOdoKm - 450)),
+            MaintenanceItem(title: "Revisión pastillas de freno", category: .brakes, intervalKm: 5000, reminderLeadKm: 300, lastDoneKm: max(0, currentOdoKm - 2100)),
+            MaintenanceItem(title: "Service oficial Royal Enfield", category: .service, intervalKm: 10000, reminderLeadKm: 500, lastDoneKm: max(0, currentOdoKm - 4200)),
+            MaintenanceItem(title: "Vencimiento SOA / Patente", category: .documents, intervalKm: 0, intervalMonths: 12, reminderLeadKm: 0, reminderLeadDays: 30, lastDoneKm: currentOdoKm, dueDate: Calendar.current.date(byAdding: .day, value: 90, to: Date()), notes: "Recordatorio anual")
         ]
+    }
+}
+
+@Model
+final class MaintenanceRecord {
+    var id: UUID
+    var maintenanceItemID: UUID
+    var itemTitle: String
+    var categoryRaw: String
+    var performedAt: Date
+    var odometerKm: Double
+    var cost: Double = 0
+    var workshopName: String = ""
+    var notes: String = ""
+
+    init(
+        id: UUID = UUID(),
+        maintenanceItemID: UUID,
+        itemTitle: String,
+        category: MaintenanceCategory,
+        performedAt: Date = Date(),
+        odometerKm: Double,
+        cost: Double = 0,
+        workshopName: String = "",
+        notes: String = ""
+    ) {
+        self.id = id
+        self.maintenanceItemID = maintenanceItemID
+        self.itemTitle = itemTitle
+        self.categoryRaw = category.rawValue
+        self.performedAt = performedAt
+        self.odometerKm = odometerKm
+        self.cost = cost
+        self.workshopName = workshopName
+        self.notes = notes
+    }
+
+    var category: MaintenanceCategory {
+        get { MaintenanceCategory(rawValue: categoryRaw) ?? .service }
+        set { categoryRaw = newValue.rawValue }
     }
 }
 
@@ -255,5 +337,40 @@ enum GarageStats {
             cursor -= 1
         }
         return nil
+    }
+
+    struct TankRangeStatus: Sendable {
+        let estimatedRemainingKm: Double
+        let estimatedRemainingLiters: Double
+        let averageKmPerLiter: Double
+        let hasFuelBaseline: Bool
+    }
+
+    static func remainingTankStatus(currentOdometerKm: Double, entries: [FuelLogEntry]) -> TankRangeStatus {
+        let summary = computeFuelSummary(entries: entries)
+        let sorted = entries.sorted {
+            $0.odometerKm == $1.odometerKm ? $0.date < $1.date : $0.odometerKm < $1.odometerKm
+        }
+        guard let lastFullIdx = sorted.lastIndex(where: { $0.isFullTank }) else {
+            return TankRangeStatus(
+                estimatedRemainingKm: summary.estimatedRangeKm,
+                estimatedRemainingLiters: himalayan450TankLiters,
+                averageKmPerLiter: summary.averageKmPerLiter,
+                hasFuelBaseline: false
+            )
+        }
+        let lastFull = sorted[lastFullIdx]
+        let partialLitersAfter = sorted[(lastFullIdx + 1)...]
+            .filter { !$0.isFullTank }
+            .reduce(0.0) { $0 + max(0.0, $1.liters) }
+        let kmSinceFull = max(0.0, currentOdometerKm - lastFull.odometerKm)
+        let litersConsumed = kmSinceFull / max(1.0, summary.averageKmPerLiter)
+        let remainingLiters = max(0.0, min(himalayan450TankLiters, himalayan450TankLiters - litersConsumed + partialLitersAfter))
+        return TankRangeStatus(
+            estimatedRemainingKm: remainingLiters * summary.averageKmPerLiter,
+            estimatedRemainingLiters: remainingLiters,
+            averageKmPerLiter: summary.averageKmPerLiter,
+            hasFuelBaseline: true
+        )
     }
 }

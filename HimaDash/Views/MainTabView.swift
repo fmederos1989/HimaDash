@@ -169,10 +169,95 @@ struct MainTabView: View {
         .onChange(of: scenePhase) { _, newPhase in
             appState.syncIdleTimer(isActive: newPhase == .active)
         }
-        .sheet(isPresented: $appState.showQuickReportSheet) {
-            QuickReportSheet()
+        .sheet(isPresented: $appState.showQuickReportSheet, onDismiss: {
+            appState.quickReportOverrideCoordinate = nil
+        }) {
+            QuickReportSheet(overrideCoordinate: appState.quickReportOverrideCoordinate)
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
+        }
+        .alert(
+            "Grabación interrumpida",
+            isPresented: Binding(
+                get: { appState.recorder.pendingRecoveredCheckpoint != nil },
+                set: { _ in }
+            )
+        ) {
+            Button("Guardar viaje") {
+                if let saved = appState.recorder.saveRecoveredCheckpoint() {
+                    appState.showToast("Viaje recuperado: \(saved.name)")
+                }
+            }
+            Button("Continuar grabando") {
+                appState.recorder.resumeRecoveredCheckpoint()
+                appState.locationEngine.setBackgroundTrackingEnabled(true)
+                appState.showToast("Retomando grabación GPS")
+            }
+            Button("Descartar", role: .destructive) {
+                appState.recorder.discardRecoveredCheckpoint()
+            }
+        } message: {
+            if let cp = appState.recorder.pendingRecoveredCheckpoint {
+                Text("Se encontró una rodada sin cerrar (\(GeoMath.formatDistance(cp.distanceMeters)), \(cp.points.count) puntos). ¿Qué querés hacer?")
+            } else {
+                Text("Se encontró una rodada sin cerrar.")
+            }
+        }
+        .confirmationDialog(
+            appState.pendingIncomingFile.map { "Abrir \($0.filename)" } ?? "Abrir archivo",
+            isPresented: Binding(
+                get: {
+                    if case .gpx = appState.pendingIncomingFile?.kind { return true }
+                    if case .csv = appState.pendingIncomingFile?.kind { return true }
+                    return false
+                },
+                set: { if !$0 { appState.pendingIncomingFile = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            if case .gpx(let track, let cams) = appState.pendingIncomingFile?.kind {
+                if track != nil {
+                    Button("Seguir ruta GPX") {
+                        appState.applyIncomingFileChoice(followTrack: true, importCamerasFlag: false)
+                    }
+                }
+                if !cams.isEmpty {
+                    Button("Importar \(cams.count) radares") {
+                        appState.applyIncomingFileChoice(followTrack: false, importCamerasFlag: true)
+                    }
+                }
+                if track != nil && !cams.isEmpty {
+                    Button("Ambos (ruta + radares)") {
+                        appState.applyIncomingFileChoice(followTrack: true, importCamerasFlag: true)
+                    }
+                }
+            }
+            Button("Cancelar", role: .cancel) {
+                appState.pendingIncomingFile = nil
+            }
+        }
+        .alert(
+            "Restaurar backup de HimaDash",
+            isPresented: Binding(
+                get: {
+                    if case .backup = appState.pendingIncomingFile?.kind { return true }
+                    return false
+                },
+                set: { if !$0 { appState.pendingIncomingFile = nil } }
+            )
+        ) {
+            Button("Restaurar y combinar") {
+                appState.confirmIncomingBackupRestore()
+            }
+            Button("Cancelar", role: .cancel) {
+                appState.pendingIncomingFile = nil
+            }
+        } message: {
+            if case .backup(let b) = appState.pendingIncomingFile?.kind {
+                Text("Archivo con \(b.routes.count) rutas, \(b.cameras.count) radares, \(b.fuelLogs.count) cargas y \(b.maintenanceRecords.count) registros de mantenimiento. Se combina sin borrar lo actual.")
+            } else {
+                Text("Se combinarán los datos del respaldo sin borrar los actuales.")
+            }
         }
     }
 }

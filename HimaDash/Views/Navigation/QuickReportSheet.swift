@@ -5,6 +5,8 @@ struct QuickReportSheet: View {
     @EnvironmentObject private var appState: AppState
     @Environment(\.dismiss) private var dismiss
 
+    var overrideCoordinate: CLLocationCoordinate2D? = nil
+
     @State private var selectedSpeed: Int? = 60
     @State private var customNote: String = ""
     @State private var capturedCoord: CLLocationCoordinate2D?
@@ -25,7 +27,7 @@ struct QuickReportSheet: View {
 
                 ScrollView {
                     VStack(alignment: .leading, spacing: 18) {
-                        Text("Se guarda al instante en tu posición GPS actual.")
+                        Text(overrideCoordinate != nil ? "Se guarda en el punto elegido en el mapa." : "Se guarda al instante en tu posición GPS actual.")
                             .font(.subheadline)
                             .foregroundStyle(HimaTheme.textSecondary)
 
@@ -105,8 +107,8 @@ struct QuickReportSheet: View {
                 }
             }
             .onAppear {
-                capturedCoord = appState.locationEngine.currentLocation?.coordinate
-                capturedDir = appState.locationEngine.speedKmh >= 5 ? appState.locationEngine.courseDegrees : nil
+                capturedCoord = overrideCoordinate ?? appState.locationEngine.currentLocation?.coordinate
+                capturedDir = (overrideCoordinate == nil && appState.locationEngine.speedKmh >= 5) ? appState.locationEngine.courseDegrees : nil
             }
         }
     }

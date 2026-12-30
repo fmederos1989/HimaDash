@@ -180,6 +180,14 @@ struct RouteDetailView: View {
                         detailStat(title: "Desnivel +", value: "\(Int(route.elevationGainMeters.rounded())) m")
                     }
 
+                    if route.maxLeftLeanDegrees > 1 || route.maxRightLeanDegrees > 1 || route.maxGForce > 1.05 {
+                        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
+                            detailStat(title: "Inclin. Izq.", value: "\(Int(route.maxLeftLeanDegrees.rounded()))°")
+                            detailStat(title: "Inclin. Der.", value: "\(Int(route.maxRightLeanDegrees.rounded()))°")
+                            detailStat(title: "Fuerza G Máx.", value: String(format: "%.2f G", route.maxGForce))
+                        }
+                    }
+
                     // Speed Profile Chart
                     if samples.count >= 2 {
                         VStack(alignment: .leading, spacing: 8) {

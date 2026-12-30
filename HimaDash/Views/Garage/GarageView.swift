@@ -1,11 +1,13 @@
 import SwiftUI
 import SwiftData
 import CoreLocation
+import UniformTypeIdentifiers
 
 struct GarageView: View {
     @EnvironmentObject private var appState: AppState
     @Environment(\.modelContext) private var modelContext
     @Query(sort: \MaintenanceItem.title) private var items: [MaintenanceItem]
+    @Query(sort: \MaintenanceRecord.performedAt, order: .reverse) private var maintenanceRecords: [MaintenanceRecord]
     @Query(sort: \FuelLogEntry.date, order: .reverse) private var fuelLogs: [FuelLogEntry]
     @Query(sort: \FavoritePlace.createdAt) private var favorites: [FavoritePlace]
 
@@ -16,6 +18,12 @@ struct GarageView: View {
     @State private var showAddFavoriteSheet = false
     @State private var showOdoSheet = false
     @State private var odoDraft = ""
+    @State private var showCreateMaintenanceSheet = false
+    @State private var editingMaintenanceItem: MaintenanceItem?
+    @State private var loggingMaintenanceItem: MaintenanceItem?
+    @State private var showMaintenanceHistorySheet = false
+    @State private var exportedBackupURL: URL?
+    @State private var showBackupImporter = false
 
     private var fuelSummary: GarageStats.FuelSummary {
         GarageStats.computeFuelSummary(entries: fuelLogs)
@@ -125,11 +133,64 @@ struct GarageView: View {
                     }
 
                     // Maintenance Checklist
-                    Section("Mantenimiento") {
+                    Section {
+                        HStack(spacing: 10) {
+                            Button {
+                                showCreateMaintenanceSheet = true
+                            } label: {
+                                Label("Nuevo", systemImage: "plus.circle.fill")
+                                    .font(.caption.bold())
+                                    .foregroundStyle(.black)
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 8)
+                                    .background(HimaTheme.amber)
+                                    .clipShape(Capsule())
+                            }
+                            .buttonStyle(.plain)
+
+                            Button {
+                                showMaintenanceHistorySheet = true
+                            } label: {
+                                Label("Historial (\(maintenanceRecords.count))", systemImage: "clock.arrow.circlepath")
+                                    .font(.caption.bold())
+                                    .foregroundStyle(HimaTheme.routeCyan)
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 8)
+                                    .background(HimaTheme.bgElevated)
+                                    .clipShape(Capsule())
+                            }
+                            .buttonStyle(.plain)
+                            Spacer()
+                        }
+                        .listRowBackground(HimaTheme.bgCard)
+
+                        Toggle("Recordatorios locales (km / fecha)", isOn: Binding(
+                            get: { appState.maintenanceNotificationService.isEnabled },
+                            set: { newValue in
+                                Task {
+                                    let ok = await appState.maintenanceNotificationService.setEnabled(
+                                        newValue,
+                                        items: items,
+                                        currentOdometerKm: appState.motorcycleOdometerKm
+                                    )
+                                    if newValue && !ok {
+                                        appState.showToast("Habilitá notificaciones en Ajustes del iPhone")
+                                    } else if newValue {
+                                        appState.showToast("Recordatorios de mantenimiento activados")
+                                    }
+                                }
+                            }
+                        ))
+                        .font(.caption.bold())
+                        .tint(HimaTheme.safeGreen)
+                        .listRowBackground(HimaTheme.bgCard)
+
                         ForEach(items) { item in
                             maintenanceRow(item)
                                 .listRowBackground(HimaTheme.bgCard)
                         }
+                    } header: {
+                        Text("Mantenimiento")
                     }
 
                     // Fuel Log (ANCAP / Nafta)
@@ -278,6 +339,38 @@ struct GarageView: View {
                             Label("Probar alerta SOS (30 s)", systemImage: "sos")
                                 .foregroundStyle(HimaTheme.alertRed)
                         }
+
+                        Toggle("Telemetría de inclinación y Fuerza G", isOn: Binding(
+                            get: { appState.safetyService.isTelemetryEnabled },
+                            set: { appState.safetyService.isTelemetryEnabled = $0 }
+                        ))
+                        .tint(HimaTheme.amber)
+
+                        if appState.safetyService.isTelemetryEnabled {
+                            HStack {
+                                Text("Inclinación: \(Int(abs(appState.safetyService.leanAngleDegrees).rounded()))° • Máx I:\(Int(appState.safetyService.maxLeftLeanDegrees.rounded()))° D:\(Int(appState.safetyService.maxRightLeanDegrees.rounded()))° • \(String(format: "%.1f", appState.safetyService.currentGForce))G")
+                                    .font(.caption2.bold())
+                                    .foregroundStyle(HimaTheme.textSecondary)
+                                Spacer()
+                                Button("Calibrar 0°") {
+                                    appState.safetyService.calibrateLeanZero()
+                                    appState.showToast("Inclinación calibrada en 0° (moto derecha)")
+                                }
+                                .font(.caption2.bold())
+                                .foregroundStyle(.black)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 5)
+                                .background(HimaTheme.amber)
+                                .clipShape(Capsule())
+                                .buttonStyle(.plain)
+                            }
+                        }
+
+                        Toggle("Alertas de peajes MTOP Uruguay", isOn: Binding(
+                            get: { appState.tollMonitor.tollAlertsEnabled },
+                            set: { appState.tollMonitor.tollAlertsEnabled = $0 }
+                        ))
+                        .tint(HimaTheme.routeCyan)
                     }
                     .listRowBackground(HimaTheme.bgCard)
 
@@ -409,6 +502,49 @@ struct GarageView: View {
                     } footer: {
                         Text("Agregá el Source una sola vez en SideStore (ideal, sin Mac ni cable) o AltStore. Cada mejora publicada aparece para actualizar con 1 toque conservando tus rutas, radares y ajustes.")
                     }
+
+                    // Full JSON Backup & Restore (ideal for SideStore reinstalls)
+                    Section {
+                        Button {
+                            do {
+                                let url = try BackupService.exportToTemporaryFile(
+                                    modelContext: modelContext,
+                                    odometerKm: appState.motorcycleOdometerKm,
+                                    fuelPricePerLiter: currentFuelPricePerLiter
+                                )
+                                exportedBackupURL = url
+                                appState.showToast("Backup listo para compartir o guardar")
+                            } catch {
+                                appState.showToast("Error generando backup: \(error.localizedDescription)")
+                            }
+                        } label: {
+                            Label("Preparar backup completo (.json)", systemImage: "externaldrive.badge.plus")
+                                .fontWeight(.semibold)
+                                .foregroundStyle(HimaTheme.amber)
+                        }
+                        .listRowBackground(HimaTheme.bgCard)
+
+                        if let backupURL = exportedBackupURL {
+                            ShareLink(item: backupURL) {
+                                Label("Exportar / Guardar backup (.json)", systemImage: "square.and.arrow.up")
+                                    .fontWeight(.bold)
+                                    .foregroundStyle(HimaTheme.safeGreen)
+                            }
+                            .listRowBackground(HimaTheme.bgCard)
+                        }
+
+                        Button {
+                            showBackupImporter = true
+                        } label: {
+                            Label("Restaurar desde archivo .json", systemImage: "arrow.down.doc.fill")
+                                .foregroundStyle(HimaTheme.routeCyan)
+                        }
+                        .listRowBackground(HimaTheme.bgCard)
+                    } header: {
+                        Text("Respaldo de Datos (Backup JSON)")
+                    } footer: {
+                        Text("Exportá tus rutas, radares, cargas de nafta, favoritos y mantenimientos antes de reinstalar con SideStore.")
+                    }
                 }
                 .scrollContentBackground(.hidden)
             }
@@ -419,6 +555,50 @@ struct GarageView: View {
                     defaultOdo: appState.motorcycleOdometerKm,
                     currentFuelPricePerLiter: $currentFuelPricePerLiter
                 )
+            }
+            .sheet(isPresented: $showCreateMaintenanceSheet) {
+                EditMaintenanceItemSheet(existingItem: nil)
+            }
+            .sheet(item: $editingMaintenanceItem) { item in
+                EditMaintenanceItemSheet(existingItem: item)
+            }
+            .sheet(item: $loggingMaintenanceItem) { item in
+                LogMaintenanceSheet(item: item)
+            }
+            .sheet(isPresented: $showMaintenanceHistorySheet) {
+                MaintenanceHistorySheet()
+            }
+            .fileImporter(
+                isPresented: $showBackupImporter,
+                allowedContentTypes: [.json],
+                allowsMultipleSelection: false
+            ) { result in
+                guard case .success(let urls) = result, let url = urls.first else { return }
+                let secured = url.startAccessingSecurityScopedResource()
+                defer { if secured { url.stopAccessingSecurityScopedResource() } }
+                guard let data = try? Data(contentsOf: url),
+                      let backup = try? BackupService.decodeBackup(from: data) else {
+                    appState.showToast("El archivo JSON no es un backup válido.")
+                    return
+                }
+                do {
+                    let summary = try BackupService.importBackup(
+                        backup,
+                        into: modelContext,
+                        currentOdometerKm: appState.motorcycleOdometerKm,
+                        onOdometerUpdate: { newOdo in
+                            appState.motorcycleOdometerKm = newOdo
+                        },
+                        onFuelPriceUpdate: { newPrice in
+                            currentFuelPricePerLiter = newPrice
+                        }
+                    )
+                    appState.refreshCameraCache()
+                    appState.syncMaintenanceNotifications()
+                    appState.showToast(summary.summaryText)
+                } catch {
+                    appState.showToast("Error restaurando backup: \(error.localizedDescription)")
+                }
             }
             .alert("Precio actual de la nafta", isPresented: $showFuelPriceAlert) {
                 TextField("Pesos por litro (ej: 78.5)", text: $fuelPriceDraft)
@@ -452,40 +632,65 @@ struct GarageView: View {
     }
 
     private func maintenanceRow(_ item: MaintenanceItem) -> some View {
-        let progress = item.progressFraction(currentOdo: appState.motorcycleOdometerKm)
-        let rem = item.remainingKm(currentOdo: appState.motorcycleOdometerKm)
-        let docColor: Color = {
-            guard let due = item.dueDate else { return HimaTheme.safeGreen }
-            let days = Calendar.current.dateComponents([.day], from: Date(), to: due).day ?? 999
-            if due < Date() { return HimaTheme.alertRed }
-            if days <= 30 { return HimaTheme.amber }
-            return HimaTheme.safeGreen
-        }()
-        let barColor: Color = item.intervalKm > 0
-            ? (progress >= 0.9 ? HimaTheme.alertRed : (progress >= 0.7 ? HimaTheme.amber : HimaTheme.safeGreen))
-            : docColor
+        let currentOdo = appState.motorcycleOdometerKm
+        let progress = item.progressFraction(currentOdo: currentOdo)
+        let rem = item.remainingKm(currentOdo: currentOdo)
+        let overdue = item.isOverdue(currentOdo: currentOdo)
+        let dueSoon = item.isDueSoon(currentOdo: currentOdo)
+        let barColor: Color = overdue ? HimaTheme.alertRed : (dueSoon ? HimaTheme.amber : HimaTheme.safeGreen)
+        let historyCount = maintenanceRecords.filter { $0.maintenanceItemID == item.id }.count
 
         return VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Image(systemName: item.category.systemImage)
-                    .foregroundStyle(barColor)
-                Text(item.title)
-                    .font(.subheadline.bold())
-                    .foregroundStyle(.white)
-                Spacer()
-                Button("Hecho") {
-                    item.lastDoneKm = appState.motorcycleOdometerKm
-                    item.lastDoneDate = Date()
-                    if item.intervalKm == 0, let due = item.dueDate {
-                        item.dueDate = Calendar.current.date(byAdding: .year, value: 1, to: max(Date(), due))
+            HStack(spacing: 8) {
+                Button {
+                    editingMaintenanceItem = item
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: item.category.systemImage)
+                            .foregroundStyle(barColor)
+                            .frame(width: 20)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(item.title)
+                                .font(.subheadline.bold())
+                                .foregroundStyle(.white)
+                                .lineLimit(1)
+                            HStack(spacing: 4) {
+                                Text("Últ.: \(Int(item.lastDoneKm.rounded())) km")
+                                Text("•")
+                                Text(item.lastDoneDate, style: .date)
+                                if historyCount > 0 {
+                                    Text("• \(historyCount) reg.")
+                                        .foregroundStyle(HimaTheme.routeCyan)
+                                }
+                            }
+                            .font(.caption2)
+                            .foregroundStyle(HimaTheme.textSecondary)
+                        }
                     }
-                    try? modelContext.save()
-                    appState.showToast("\(item.title) marcado al día")
+                }
+                .buttonStyle(.plain)
+
+                Spacer(minLength: 4)
+
+                Button {
+                    editingMaintenanceItem = item
+                } label: {
+                    Image(systemName: "slider.horizontal.3")
+                        .font(.caption.bold())
+                        .foregroundStyle(HimaTheme.textSecondary)
+                        .padding(7)
+                        .background(HimaTheme.bgElevated)
+                        .clipShape(Circle())
+                }
+                .buttonStyle(.plain)
+
+                Button("Registrar") {
+                    loggingMaintenanceItem = item
                 }
                 .font(.caption.bold())
                 .foregroundStyle(.black)
                 .padding(.horizontal, 10)
-                .padding(.vertical, 4)
+                .padding(.vertical, 5)
                 .background(HimaTheme.safeGreen)
                 .clipShape(Capsule())
                 .buttonStyle(.plain)
@@ -494,17 +699,29 @@ struct GarageView: View {
             if item.intervalKm > 0 {
                 ProgressView(value: progress)
                     .tint(barColor)
-                Text(rem > 0 ? "Faltan \(Int(rem.rounded())) km (cada \(Int(item.intervalKm)) km)" : "¡Vencido hace \(Int(abs(rem).rounded())) km!")
-                    .font(.caption2)
-                    .foregroundStyle(rem > 0 ? HimaTheme.textSecondary : HimaTheme.alertRed)
-            } else if let due = item.dueDate {
-                let isExpired = due < Date()
+                HStack {
+                    Text(rem > 0 ? "Faltan \(Int(rem.rounded())) km" : "¡Vencido hace \(Int(abs(rem).rounded())) km!")
+                        .foregroundStyle(rem > 0 ? HimaTheme.textSecondary : HimaTheme.alertRed)
+                    Spacer()
+                    if let target = item.nextDueKm() {
+                        Text("Próximo: \(Int(target.rounded())) km • cada \(Int(item.intervalKm.rounded())) km")
+                            .foregroundStyle(HimaTheme.textSecondary)
+                    }
+                }
+                .font(.caption2)
+            }
+
+            if let due = item.dueDate {
+                let days = item.remainingDays() ?? 0
                 HStack(spacing: 4) {
-                    Text(isExpired ? "¡Vencido!" : "Vence:")
+                    Text(days < 0 ? "¡Vencido!" : "Vence:")
                     Text(due, style: .date)
+                    if item.intervalMonths > 0 {
+                        Text("• cada \(item.intervalMonths) m")
+                    }
                 }
                 .font(.caption2.bold())
-                .foregroundStyle(barColor)
+                .foregroundStyle(days < 0 ? HimaTheme.alertRed : (days <= max(1, item.reminderLeadDays) ? HimaTheme.amber : HimaTheme.safeGreen))
             }
         }
         .padding(.vertical, 4)
