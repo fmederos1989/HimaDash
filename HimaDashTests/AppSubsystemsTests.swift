@@ -431,4 +431,102 @@ final class AppSubsystemsTests: XCTestCase {
         XCTAssertTrue(dupSummary.averageKmPerLiter.isFinite)
         XCTAssertEqual(dupSummary.averageKmPerLiter, 25.0, accuracy: 0.01)
     }
+
+    // MARK: - App Updates (SideStore / AltStore Source)
+
+    func testAppVersionComparatorSemVerAndBuildNumbers() {
+        XCTAssertTrue(AppVersionComparator.isRemoteNewer(remoteVersion: "1.0.25", remoteBuild: "25", currentVersion: "1.0.24", currentBuild: "24"))
+        XCTAssertTrue(AppVersionComparator.isRemoteNewer(remoteVersion: "1.1", remoteBuild: "1", currentVersion: "1.0.99", currentBuild: "99"))
+        XCTAssertTrue(AppVersionComparator.isRemoteNewer(remoteVersion: "2.0.0", remoteBuild: "1", currentVersion: "1.9.9", currentBuild: "99"))
+        XCTAssertTrue(AppVersionComparator.isRemoteNewer(remoteVersion: "1.0.0", remoteBuild: "25", currentVersion: "1.0.0", currentBuild: "1"))
+        XCTAssertFalse(AppVersionComparator.isRemoteNewer(remoteVersion: "1.0.25", remoteBuild: "25", currentVersion: "1.0.25", currentBuild: "25"))
+        XCTAssertFalse(AppVersionComparator.isRemoteNewer(remoteVersion: "1.0.24", remoteBuild: "30", currentVersion: "1.0.25", currentBuild: "25"))
+        XCTAssertTrue(AppVersionComparator.isRemoteNewer(remoteVersion: "v1.0.26", remoteBuild: "26", currentVersion: "1.0.25", currentBuild: "25"))
+    }
+
+    @MainActor
+    func testAppUpdateServiceParsesSourceAndBuildsDeepLinks() {
+        let v2JSON = """
+        {
+          "name": "HimaDash Source",
+          "apps": [
+            {
+              "bundleIdentifier": "com.himadash.app",
+              "name": "HimaDash",
+              "versions": [
+                {
+                  "version": "1.0.25",
+                  "buildVersion": "25",
+                  "date": "2026-12-30T12:00:00Z",
+                  "localizedDescription": "Mejoras de radar y SideStore",
+                  "downloadURL": "https://github.com/fmederos1989/HimaDash/releases/download/v1.0.25/HimaDash-1.0.25.ipa",
+                  "size": 1536158,
+                  "sha256": "abcdef1234567890",
+                  "minOSVersion": "17.0"
+                }
+              ]
+            }
+          ]
+        }
+        """
+        guard let v2 = AppUpdateService.parseLatestRelease(from: Data(v2JSON.utf8)) else {
+            XCTFail("Expected v2 source feed to parse")
+            return
+        }
+        XCTAssertEqual(v2.version, "1.0.25")
+        XCTAssertEqual(v2.buildVersion, "25")
+        XCTAssertEqual(v2.sha256, "abcdef1234567890")
+        XCTAssertEqual(v2.sizeBytes, 1_536_158)
+        XCTAssertEqual(v2.releaseNotes, "Mejoras de radar y SideStore")
+        XCTAssertEqual(v2.downloadURL.absoluteString, "https://github.com/fmederos1989/HimaDash/releases/download/v1.0.25/HimaDash-1.0.25.ipa")
+
+        let legacyJSON = """
+        {
+          "name": "Legacy",
+          "apps": [
+            {
+              "bundleIdentifier": "com.himadash.app",
+              "version": "1.0.10",
+              "versionDate": "2026-12-01",
+              "versionDescription": "Versión legacy",
+              "downloadURL": "https://example.com/HimaDash-1.0.10.ipa",
+              "size": 999
+            }
+          ]
+        }
+        """
+        guard let legacy = AppUpdateService.parseLatestRelease(from: Data(legacyJSON.utf8)) else {
+            XCTFail("Expected legacy source feed to parse")
+            return
+        }
+        XCTAssertEqual(legacy.version, "1.0.10")
+        XCTAssertNil(legacy.buildVersion)
+        XCTAssertEqual(legacy.releaseNotes, "Versión legacy")
+        XCTAssertEqual(legacy.sizeBytes, 999)
+        XCTAssertEqual(legacy.downloadURL.absoluteString, "https://example.com/HimaDash-1.0.10.ipa")
+
+        guard let sideSource = AppUpdateService.sideStoreAddSourceURL(),
+              let altSource = AppUpdateService.altStoreAddSourceURL(),
+              let sideInstall = AppUpdateService.sideStoreInstallURL(ipaURL: v2.downloadURL),
+              let altInstall = AppUpdateService.altStoreInstallURL(ipaURL: v2.downloadURL) else {
+            XCTFail("Expected all deep-link URLs to build cleanly")
+            return
+        }
+
+        XCTAssertEqual(sideSource.scheme, "sidestore")
+        XCTAssertEqual(sideSource.host, "source")
+        XCTAssertEqual(altSource.scheme, "altstore")
+        XCTAssertEqual(altSource.host, "source")
+        XCTAssertEqual(sideInstall.scheme, "sidestore")
+        XCTAssertEqual(sideInstall.host, "install")
+        XCTAssertEqual(altInstall.scheme, "altstore")
+        XCTAssertEqual(altInstall.host, "install")
+
+        for url in [sideSource, altSource, sideInstall, altInstall] {
+            let query = url.query ?? ""
+            XCTAssertTrue(query.hasPrefix("url="))
+            let encodedValue = String(query.dropFirst("url=".count))
+            XCTAssertFalse(encodedValue.contains("://"), "Nested URL must be percent-encoded: \(encodedValue)")
+        }
+    }
 }

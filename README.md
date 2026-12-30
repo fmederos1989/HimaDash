@@ -19,6 +19,25 @@ Combina:
 
 ---
 
+## Actualizaciones con 1 toque (SideStore / AltStore Source)
+
+Para recibir todas las mejoras sin volver a bajar zips ni conectar cables, agregá el **Source oficial de HimaDash** una sola vez:
+
+```text
+https://raw.githubusercontent.com/fmederos1989/HimaDash/main/apps.json
+```
+
+### En **SideStore** *(recomendado — sin Mac ni cable)*
+1. Abrí **SideStore → Sources → `+`** y pegá la URL de arriba.
+2. Instalá **HimaDash** desde el Source (o si ya la tenés instalada desde antes, actualizá encima con el mismo Bundle ID `com.himadash.app`).
+3. Cada vez que se publique una mejora, te va a aparecer **Update** en SideStore (y un aviso discreto dentro de HimaDash → **Mi Hima → Actualizaciones**), conservando tus rutas, radares y ajustes.
+
+### En **AltStore**
+1. Abrí **AltStore → Sources → `+`** y pegá la misma URL.
+2. Instalá o actualizá **HimaDash** con un toque cuando esté conectado tu AltServer.
+
+---
+
 ## Compilar e instalar en iPhone desde Windows (sin Mac)
 
 El proyecto usa **XcodeGen** (`project.yml`) y soporta **Codemagic** (recomendado si GitHub Actions tiene cola) y **GitHub Actions**.

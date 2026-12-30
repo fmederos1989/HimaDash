@@ -55,6 +55,55 @@ struct MainTabView: View {
                     .zIndex(99)
             }
 
+            if appState.updateService.shouldShowBanner,
+               !appState.navigationEngine.isNavigating,
+               appState.tripperManager.connectionState != .projecting,
+               !appState.isPocketModeActive,
+               !appState.safetyService.isCrashCountdownActive,
+               appState.toastMessage == nil,
+               let update = appState.updateService.availableUpdate {
+                HStack(spacing: 10) {
+                    Image(systemName: "arrow.down.circle.fill")
+                        .font(.system(size: 18, weight: .bold))
+                        .foregroundStyle(HimaTheme.amber)
+                    Text("HimaDash v\(update.version) disponible")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                    Spacer(minLength: 4)
+                    Button("Actualizar") {
+                        appState.showToast(appState.updateService.openUpdateInstaller())
+                    }
+                    .font(.caption.bold())
+                    .foregroundStyle(.black)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(HimaTheme.amber)
+                    .clipShape(Capsule())
+                    Button {
+                        appState.updateService.dismissBanner()
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundStyle(HimaTheme.textSecondary)
+                            .frame(width: 24, height: 24)
+                    }
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .background(HimaTheme.bgElevated.opacity(0.96))
+                .overlay(
+                    Capsule()
+                        .stroke(HimaTheme.amber.opacity(0.55), lineWidth: 1)
+                )
+                .clipShape(Capsule())
+                .shadow(color: .black.opacity(0.5), radius: 10, y: 4)
+                .padding(.horizontal, 14)
+                .padding(.top, 54)
+                .transition(.move(edge: .top).combined(with: .opacity))
+                .zIndex(95)
+            }
+
             // Full-screen OLED Pocket Mode (keeps GPS + Tripper Dash streaming at minimum battery!)
             if appState.isPocketModeActive {
                 ZStack {

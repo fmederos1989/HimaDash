@@ -17,6 +17,7 @@ final class AppState: ObservableObject {
     let weatherService = WeatherService()
     let safetyService = SafetyService()
     let musicService = MusicControlService()
+    let updateService = AppUpdateService()
 
     @Published var selectedTab: Int = 0
     @Published var showQuickReportSheet: Bool = false
@@ -56,6 +57,7 @@ final class AppState: ObservableObject {
         weatherService.objectWillChange.sink { _ in forward() }.store(in: &cancellables)
         safetyService.objectWillChange.sink { _ in forward() }.store(in: &cancellables)
         musicService.objectWillChange.sink { _ in forward() }.store(in: &cancellables)
+        updateService.objectWillChange.sink { _ in forward() }.store(in: &cancellables)
 
         // Forward ONLY non-frame tripperManager properties so video/preview ticks never stall map gestures.
         tripperManager.$connectionState.dropFirst().sink { _ in forward() }.store(in: &cancellables)
@@ -213,6 +215,11 @@ final class AppState: ObservableObject {
         // Seed sample radars and default Himalayan 450 maintenance items if empty
         seedInitialSampleIfEmpty()
         seedDefaultGarageIfEmpty()
+
+        // Silently check SideStore/AltStore source for updates (throttled to every 6h)
+        Task { [weak self] in
+            await self?.updateService.checkForUpdates(manual: false)
+        }
     }
 
     func refreshCameraCache() {

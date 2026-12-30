@@ -275,6 +275,135 @@ struct GarageView: View {
                         }
                     }
                     .listRowBackground(HimaTheme.bgCard)
+
+                    // App Updates (SideStore / AltStore Source)
+                    Section {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Versión instalada")
+                                    .font(.caption)
+                                    .foregroundStyle(HimaTheme.textSecondary)
+                                Text(appState.updateService.currentVersionDisplay)
+                                    .font(.subheadline.bold())
+                                    .foregroundStyle(.white)
+                            }
+                            Spacer()
+                            if let update = appState.updateService.availableUpdate {
+                                Text("v\(update.version) disponible")
+                                    .font(.caption2.bold())
+                                    .foregroundStyle(.black)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 4)
+                                    .background(HimaTheme.amber)
+                                    .clipShape(Capsule())
+                            } else {
+                                Text("Al día")
+                                    .font(.caption2.bold())
+                                    .foregroundStyle(HimaTheme.safeGreen)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 4)
+                                    .background(HimaTheme.safeGreen.opacity(0.16))
+                                    .clipShape(Capsule())
+                            }
+                        }
+                        .listRowBackground(HimaTheme.bgCard)
+
+                        if let update = appState.updateService.availableUpdate {
+                            VStack(alignment: .leading, spacing: 10) {
+                                if !update.releaseNotes.isEmpty {
+                                    Text(update.releaseNotes)
+                                        .font(.caption)
+                                        .foregroundStyle(HimaTheme.textSecondary)
+                                        .lineLimit(5)
+                                }
+                                Button {
+                                    appState.showToast(appState.updateService.openUpdateInstaller())
+                                } label: {
+                                    Label("Actualizar a v\(update.version)", systemImage: "arrow.down.circle.fill")
+                                        .font(.subheadline.bold())
+                                        .foregroundStyle(.black)
+                                        .frame(maxWidth: .infinity)
+                                        .padding(.vertical, 10)
+                                        .background(HimaTheme.amber)
+                                        .clipShape(Capsule())
+                                }
+                                .buttonStyle(.plain)
+                            }
+                            .padding(.vertical, 4)
+                            .listRowBackground(HimaTheme.bgCard)
+                        }
+
+                        VStack(alignment: .leading, spacing: 4) {
+                            Button {
+                                Task {
+                                    await appState.updateService.checkForUpdates(manual: true)
+                                }
+                            } label: {
+                                HStack(spacing: 8) {
+                                    if appState.updateService.isChecking {
+                                        ProgressView()
+                                            .controlSize(.small)
+                                            .tint(HimaTheme.amber)
+                                    } else {
+                                        Image(systemName: "arrow.clockwise")
+                                    }
+                                    Text("Buscar actualizaciones ahora")
+                                        .fontWeight(.semibold)
+                                }
+                                .foregroundStyle(HimaTheme.amber)
+                            }
+                            .disabled(appState.updateService.isChecking)
+
+                            if let status = appState.updateService.lastStatusMessage {
+                                Text(status)
+                                    .font(.caption2)
+                                    .foregroundStyle(HimaTheme.textSecondary)
+                            }
+                        }
+                        .listRowBackground(HimaTheme.bgCard)
+
+                        Toggle("Buscar automáticamente", isOn: Binding(
+                            get: { appState.updateService.autoCheckEnabled },
+                            set: { appState.updateService.autoCheckEnabled = $0 }
+                        ))
+                        .tint(HimaTheme.amber)
+                        .listRowBackground(HimaTheme.bgCard)
+
+                        Button {
+                            if !appState.updateService.openSourceInSideStore() {
+                                UIPasteboard.general.string = AppUpdateService.sourceURLString
+                                appState.showToast("SideStore no detectado — link copiado")
+                            }
+                        } label: {
+                            Label("Agregar Source a SideStore", systemImage: "plus.app.fill")
+                                .foregroundStyle(HimaTheme.routeCyan)
+                        }
+                        .listRowBackground(HimaTheme.bgCard)
+
+                        Button {
+                            if !appState.updateService.openSourceInAltStore() {
+                                UIPasteboard.general.string = AppUpdateService.sourceURLString
+                                appState.showToast("AltStore no detectado — link copiado")
+                            }
+                        } label: {
+                            Label("Agregar Source a AltStore", systemImage: "plus.square.fill")
+                                .foregroundStyle(HimaTheme.routeCyan)
+                        }
+                        .listRowBackground(HimaTheme.bgCard)
+
+                        Button {
+                            UIPasteboard.general.string = AppUpdateService.sourceURLString
+                            appState.showToast("Link del Source copiado")
+                        } label: {
+                            Label("Copiar link del Source (apps.json)", systemImage: "doc.on.doc")
+                                .foregroundStyle(.white)
+                        }
+                        .listRowBackground(HimaTheme.bgCard)
+                    } header: {
+                        Text("Actualizaciones (SideStore / AltStore)")
+                    } footer: {
+                        Text("Agregá el Source una sola vez en SideStore (ideal, sin Mac ni cable) o AltStore. Cada mejora publicada aparece para actualizar con 1 toque conservando tus rutas, radares y ajustes.")
+                    }
                 }
                 .scrollContentBackground(.hidden)
             }
