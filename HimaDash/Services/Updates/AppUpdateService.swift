@@ -85,14 +85,14 @@ enum AppVersionComparator {
 
 @MainActor
 final class AppUpdateService: ObservableObject {
-    static let sourceURLString = "https://raw.githubusercontent.com/fmederos1989/HimaDash/main/apps.json"
-    static let fallbackSourceURLString = "https://github.com/fmederos1989/HimaDash/releases/latest/download/apps.json"
-    static let releasesPageURLString = "https://github.com/fmederos1989/HimaDash/releases"
+    nonisolated static let sourceURLString = "https://raw.githubusercontent.com/fmederos1989/HimaDash/main/apps.json"
+    nonisolated static let fallbackSourceURLString = "https://github.com/fmederos1989/HimaDash/releases/latest/download/apps.json"
+    nonisolated static let releasesPageURLString = "https://github.com/fmederos1989/HimaDash/releases"
 
     private static let autoCheckKey = "com.himadash.updates.autoCheckEnabled"
     private static let dismissedVersionDefaultsKey = "com.himadash.updates.dismissedVersion"
     private static let autoCheckIntervalSeconds: TimeInterval = 21_600 // 6 hours
-    private static let rfc3986Unreserved = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-._~"))
+    nonisolated private static let rfc3986Unreserved = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-._~"))
 
     @Published var availableUpdate: AvailableAppUpdate?
     @Published var isChecking: Bool = false
@@ -154,7 +154,7 @@ final class AppUpdateService: ObservableObject {
 
     // MARK: - Pure Parsers & Deep Link Builders
 
-    static func parseLatestRelease(from data: Data, bundleID: String = "com.himadash.app") -> AvailableAppUpdate? {
+    nonisolated static func parseLatestRelease(from data: Data, bundleID: String = "com.himadash.app") -> AvailableAppUpdate? {
         guard let feed = try? JSONDecoder().decode(AltStoreSourceFeed.self, from: data) else {
             return nil
         }
@@ -195,26 +195,26 @@ final class AppUpdateService: ObservableObject {
         return nil
     }
 
-    private static func percentEncodeQueryValue(_ raw: String) -> String? {
+    nonisolated private static func percentEncodeQueryValue(_ raw: String) -> String? {
         raw.addingPercentEncoding(withAllowedCharacters: rfc3986Unreserved)
     }
 
-    static func sideStoreAddSourceURL(sourceURL: String = sourceURLString) -> URL? {
+    nonisolated static func sideStoreAddSourceURL(sourceURL: String = sourceURLString) -> URL? {
         guard let encoded = percentEncodeQueryValue(sourceURL) else { return nil }
         return URL(string: "sidestore://source?url=\(encoded)")
     }
 
-    static func altStoreAddSourceURL(sourceURL: String = sourceURLString) -> URL? {
+    nonisolated static func altStoreAddSourceURL(sourceURL: String = sourceURLString) -> URL? {
         guard let encoded = percentEncodeQueryValue(sourceURL) else { return nil }
         return URL(string: "altstore://source?url=\(encoded)")
     }
 
-    static func sideStoreInstallURL(ipaURL: URL) -> URL? {
+    nonisolated static func sideStoreInstallURL(ipaURL: URL) -> URL? {
         guard let encoded = percentEncodeQueryValue(ipaURL.absoluteString) else { return nil }
         return URL(string: "sidestore://install?url=\(encoded)")
     }
 
-    static func altStoreInstallURL(ipaURL: URL) -> URL? {
+    nonisolated static func altStoreInstallURL(ipaURL: URL) -> URL? {
         guard let encoded = percentEncodeQueryValue(ipaURL.absoluteString) else { return nil }
         return URL(string: "altstore://install?url=\(encoded)")
     }

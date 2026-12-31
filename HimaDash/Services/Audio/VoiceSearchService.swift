@@ -71,7 +71,12 @@ final class VoiceSearchService: ObservableObject {
 
         do {
             let session = AVAudioSession.sharedInstance()
-            try session.setCategory(.playAndRecord, mode: .measurement, options: [.duckOthers, .allowBluetooth])
+            #if compiler(>=6.2)
+            let audioOptions: AVAudioSession.CategoryOptions = [.duckOthers, .allowBluetoothHFP]
+            #else
+            let audioOptions: AVAudioSession.CategoryOptions = [.duckOthers, .allowBluetooth]
+            #endif
+            try session.setCategory(.playAndRecord, mode: .measurement, options: audioOptions)
             try session.setActive(true, options: .notifyOthersOnDeactivation)
         } catch {
             errorMessage = "No se pudo abrir el micrófono: \(error.localizedDescription)"
