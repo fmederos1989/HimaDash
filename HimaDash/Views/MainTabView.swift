@@ -5,6 +5,11 @@ struct MainTabView: View {
     @EnvironmentObject private var appState: AppState
     @Environment(\.modelContext) private var modelContext
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+
+    private var topOverlayPadding: CGFloat {
+        verticalSizeClass == .compact ? 8 : 54
+    }
 
     var body: some View {
         ZStack(alignment: .top) {
@@ -50,7 +55,7 @@ struct MainTabView: View {
                     .background(HimaTheme.amber)
                     .clipShape(Capsule())
                     .shadow(color: .black.opacity(0.45), radius: 8, y: 4)
-                    .padding(.top, 54)
+                    .padding(.top, topOverlayPadding)
                     .transition(.move(edge: .top).combined(with: .opacity))
                     .zIndex(99)
             }
@@ -99,7 +104,7 @@ struct MainTabView: View {
                 .clipShape(Capsule())
                 .shadow(color: .black.opacity(0.5), radius: 10, y: 4)
                 .padding(.horizontal, 14)
-                .padding(.top, 54)
+                .padding(.top, topOverlayPadding)
                 .transition(.move(edge: .top).combined(with: .opacity))
                 .zIndex(95)
             }

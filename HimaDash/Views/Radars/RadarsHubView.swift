@@ -171,6 +171,33 @@ struct RadarsHubView: View {
                                 .foregroundStyle(HimaTheme.textSecondary)
                         }
 
+                        Picker("Volumen / Boost de voz", selection: Binding(
+                            get: { appState.voiceService.volumeBoost },
+                            set: { appState.voiceService.volumeBoost = $0 }
+                        )) {
+                            ForEach(VoiceVolumeBoost.allCases) { boost in
+                                Text(boost.displayName).tag(boost)
+                            }
+                        }
+
+                        let mediaVolPct = Int((appState.voiceService.systemMediaVolume * 100).rounded())
+                        VStack(alignment: .leading, spacing: 3) {
+                            HStack {
+                                Text("Volumen multimedia iPhone")
+                                    .font(.caption)
+                                    .foregroundStyle(HimaTheme.textSecondary)
+                                Spacer()
+                                Text("\(mediaVolPct)%")
+                                    .font(.caption.bold())
+                                    .foregroundStyle(mediaVolPct < 60 ? HimaTheme.amber : HimaTheme.safeGreen)
+                            }
+                            if mediaVolPct < 60 {
+                                Text("Subí el volumen lateral del iPhone para escuchar bien en la moto")
+                                    .font(.caption2)
+                                    .foregroundStyle(HimaTheme.amber)
+                            }
+                        }
+
                         Toggle("Sonido de radar (chime)", isOn: Binding(
                             get: { appState.voiceService.isChimeEnabled },
                             set: { appState.voiceService.isChimeEnabled = $0 }

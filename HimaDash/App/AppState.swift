@@ -38,7 +38,6 @@ final class AppState: ObservableObject {
     let roadSpeedService = RoadSpeedLimitService()
     let weatherService = WeatherService()
     let safetyService = SafetyService()
-    let musicService = MusicControlService()
     let updateService = AppUpdateService()
     let tollMonitor = TollAlertMonitor()
     let maintenanceNotificationService = MaintenanceNotificationService()
@@ -86,6 +85,9 @@ final class AppState: ObservableObject {
     private var isSceneActive: Bool = true
     private var lifecycleObservers: [NSObjectProtocol] = []
     private var cancellables = Set<AnyCancellable>()
+    private var hasSpokenLowFuelAlertThisRide = false
+    private var lastLowFuelCheckAt: Date = .distantPast
+    private var lastLowFuelCheckOdoKm: Double = -1
 
     init() {
         let forward: () -> Void = { [weak self] in
@@ -99,7 +101,6 @@ final class AppState: ObservableObject {
         roadSpeedService.objectWillChange.sink { _ in forward() }.store(in: &cancellables)
         weatherService.objectWillChange.sink { _ in forward() }.store(in: &cancellables)
         safetyService.objectWillChange.sink { _ in forward() }.store(in: &cancellables)
-        musicService.objectWillChange.sink { _ in forward() }.store(in: &cancellables)
         updateService.objectWillChange.sink { _ in forward() }.store(in: &cancellables)
         tollMonitor.objectWillChange.sink { _ in forward() }.store(in: &cancellables)
         maintenanceNotificationService.objectWillChange.sink { _ in forward() }.store(in: &cancellables)
@@ -265,6 +266,7 @@ final class AppState: ObservableObject {
             }
             // Keep background CPU tile map synced with cached active route/GPX coordinates
             self.tripperManager.tileMapRenderer.activeRouteCoordinates = self.navigationEngine.activeRouteCoordinates
+            self.checkLowFuelReserveIfNeeded()
             Task {
                 await self.weatherService.refreshCurrent(at: location.coordinate)
             }
@@ -671,12 +673,44 @@ final class AppState: ObservableObject {
         maintenanceNotificationService.syncNotifications(items: items, currentOdometerKm: motorcycleOdometerKm)
     }
 
+    var liveOdometerKm: Double {
+        motorcycleOdometerKm + (recorder.isRecording ? recorder.distanceMeters / 1000.0 : 0)
+    }
+
     func currentTankRangeStatus() -> GarageStats.TankRangeStatus {
         guard let modelContext else {
-            return GarageStats.remainingTankStatus(currentOdometerKm: motorcycleOdometerKm, entries: [])
+            return GarageStats.remainingTankStatus(currentOdometerKm: liveOdometerKm, entries: [])
         }
         let entries = (try? modelContext.fetch(FetchDescriptor<FuelLogEntry>())) ?? []
-        return GarageStats.remainingTankStatus(currentOdometerKm: motorcycleOdometerKm, entries: entries)
+        return GarageStats.remainingTankStatus(currentOdometerKm: liveOdometerKm, entries: entries)
+    }
+
+    private func checkLowFuelReserveIfNeeded() {
+        guard navigationEngine.isNavigating || recorder.isRecording else { return }
+        let now = Date()
+        let odo = liveOdometerKm
+        let movedEnough = lastLowFuelCheckOdoKm < 0 || abs(odo - lastLowFuelCheckOdoKm) >= 0.5
+        guard movedEnough || now.timeIntervalSince(lastLowFuelCheckAt) >= 30.0 else { return }
+        lastLowFuelCheckAt = now
+        lastLowFuelCheckOdoKm = odo
+
+        let status = currentTankRangeStatus()
+        guard status.hasFuelBaseline else { return }
+        if status.estimatedRemainingKm >= 80.0 {
+            hasSpokenLowFuelAlertThisRide = false
+            return
+        }
+        if status.estimatedRemainingKm > 0 && status.estimatedRemainingKm <= 60.0 && !hasSpokenLowFuelAlertThisRide {
+            hasSpokenLowFuelAlertThisRide = true
+            let km = Int(status.estimatedRemainingKm.rounded())
+            showToast("Reserva estimada: ~\(km) km")
+            voiceService.speak(
+                "Atención, te quedan aproximadamente \(km) kilómetros de autonomía en el tanque.",
+                force: false,
+                minCooldown: 8.0,
+                priority: .high
+            )
+        }
     }
 
     func cycleMapDisplayTheme() {

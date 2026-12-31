@@ -376,4 +376,131 @@ final class NewFeaturesTests: XCTestCase {
         )
         XCTAssertNil(opposite)
     }
+
+    // MARK: - Voice Boost, Normalization, Turn Prompts & Landscape Lean
+
+    func testVoiceSoftLimitedGainAmplifiesAndClamps() {
+        let linear = VoiceAlertService.applySoftLimitedGain(sample: 0.1, gain: 3.95)
+        XCTAssertEqual(linear, 0.395, accuracy: 0.001)
+
+        let limitedPos = VoiceAlertService.applySoftLimitedGain(sample: 0.6, gain: 3.95)
+        XCTAssertGreaterThan(limitedPos, 0.78)
+        XCTAssertLessThan(limitedPos, 0.99)
+
+        let limitedNeg = VoiceAlertService.applySoftLimitedGain(sample: -0.6, gain: 3.95)
+        XCTAssertEqual(limitedNeg, -limitedPos, accuracy: 0.0001)
+
+        XCTAssertEqual(VoiceAlertService.applySoftLimitedGain(sample: .nan, gain: 3.95), 0)
+        XCTAssertEqual(VoiceAlertService.applySoftLimitedGain(sample: .infinity, gain: 3.95), 0)
+        XCTAssertEqual(VoiceAlertService.applySoftLimitedGain(sample: 0.5, gain: -1.0), 0)
+    }
+
+    func testVoiceNormalizationUruguayAbbreviationsAndRioplatense() {
+        XCTAssertEqual(
+            VoiceAlertService.normalizeTextForSpeech("Rbla. República de México y Cno. Maldonado"),
+            "Rambla República de México y Camino Maldonado"
+        )
+        XCTAssertEqual(
+            VoiceAlertService.normalizeTextForSpeech("Pte. Berro e Ing. Monteverde"),
+            "Presidente Berro e Ingeniero Monteverde"
+        )
+        XCTAssertEqual(
+            VoiceAlertService.normalizeTextForSpeech("Llegada en 15 min, faltan 1.2 km"),
+            "Llegada en 15 minutos, faltan 1 coma 2 kilómetros"
+        )
+        XCTAssertEqual(
+            VoiceAlertService.normalizeTextForSpeech("Duración 1 h 20 min y luego 850 m"),
+            "Duración 1 hora y 20 minutos y luego 850 metros"
+        )
+        XCTAssertEqual(
+            VoiceAlertService.normalizeTextForSpeech("Gire a la derecha en Av. Italia"),
+            "Doblá a la derecha en Avenida Italia"
+        )
+        XCTAssertEqual(
+            VoiceAlertService.normalizeTextForSpeech("Continúe recto y manténgase a la izquierda"),
+            "Seguí recto y mantenete a la izquierda"
+        )
+    }
+
+    func testVoiceFormatSpokenDuration() {
+        XCTAssertEqual(VoiceAlertService.formatSpokenDuration(45), "1 minuto")
+        XCTAssertEqual(VoiceAlertService.formatSpokenDuration(900), "15 minutos")
+        XCTAssertEqual(VoiceAlertService.formatSpokenDuration(4500), "1 hora y 15 minutos")
+        XCTAssertEqual(VoiceAlertService.formatSpokenDuration(7200), "2 horas")
+    }
+
+    func testNavigationSpokenTurnPromptAndChaining() {
+        XCTAssertEqual(
+            NavigationEngine.buildSpokenTurnPrompt(
+                phase: .now,
+                distanceMeters: 25,
+                instruction: "Llegada a destino",
+                maneuver: .arrive
+            ),
+            "Tu destino está acá adelante."
+        )
+        XCTAssertEqual(
+            NavigationEngine.buildSpokenTurnPrompt(
+                phase: .advance,
+                distanceMeters: 310,
+                instruction: "Gire a la derecha en Av. Italia",
+                maneuver: .turnRight
+            ),
+            "En 300 metros, doblá a la derecha en Avenida Italia."
+        )
+        XCTAssertEqual(
+            NavigationEngine.buildSpokenTurnPrompt(
+                phase: .close,
+                distanceMeters: 150,
+                instruction: "Gire a la izquierda en Bv. Artigas",
+                maneuver: .turnLeft,
+                nextInstruction: "Gire a la derecha en Rbla. Sur",
+                nextStepDistanceMeters: 80
+            ),
+            "En 150 metros, doblá a la izquierda en Bulevar Artigas, y luego doblá a la derecha en Rambla Sur."
+        )
+        XCTAssertNil(
+            NavigationEngine.buildSpokenTurnPrompt(
+                phase: .now,
+                distanceMeters: 30,
+                instruction: "Continuá por la ruta",
+                maneuver: .straight
+            )
+        )
+    }
+
+    func testLeanAngleOrientationAdjustedBankRadians() {
+        let portraitDeg = LeanAngleEstimator.orientationAdjustedBankRadians(
+            gravityX: 0.0,
+            gravityY: -0.9,
+            gravityZ: -0.4,
+            orientation: .portrait
+        ) * 180.0 / .pi
+        XCTAssertEqual(portraitDeg, 0.0, accuracy: 0.5)
+
+        let landscapeLeftUprightDeg = LeanAngleEstimator.orientationAdjustedBankRadians(
+            gravityX: -0.9,
+            gravityY: 0.0,
+            gravityZ: -0.4,
+            orientation: .landscapeLeft
+        ) * 180.0 / .pi
+        XCTAssertEqual(landscapeLeftUprightDeg, 0.0, accuracy: 0.5)
+
+        let landscapeRightUprightDeg = LeanAngleEstimator.orientationAdjustedBankRadians(
+            gravityX: 0.9,
+            gravityY: 0.0,
+            gravityZ: -0.4,
+            orientation: .landscapeRight
+        ) * 180.0 / .pi
+        XCTAssertEqual(landscapeRightUprightDeg, 0.0, accuracy: 0.5)
+
+        let thirtyRad = 30.0 * .pi / 180.0
+        let tiltedDeg = LeanAngleEstimator.orientationAdjustedBankRadians(
+            gravityX: -cos(thirtyRad),
+            gravityY: sin(thirtyRad),
+            gravityZ: 0.0,
+            orientation: .landscapeLeft
+        ) * 180.0 / .pi
+        XCTAssertEqual(tiltedDeg, 30.0, accuracy: 0.5)
+    }
 }

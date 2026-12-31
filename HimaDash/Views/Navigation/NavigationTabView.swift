@@ -6,6 +6,7 @@ import CoreLocation
 struct NavigationTabView: View {
     @EnvironmentObject private var appState: AppState
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Query private var cameras: [SpeedCamera]
     @Query(sort: \FavoritePlace.createdAt) private var favorites: [FavoritePlace]
     @Query(sort: \FuelLogEntry.date, order: .reverse) private var fuelLogs: [FuelLogEntry]
@@ -22,6 +23,23 @@ struct NavigationTabView: View {
     @State private var showSaveRouteAlert = false
     @State private var pendingRouteName = ""
     @State private var pendingTerrain: TerrainTag = .ruta
+
+    private var isLandscape: Bool {
+        verticalSizeClass == .compact
+    }
+
+    private var liveTankStatus: GarageStats.TankRangeStatus {
+        GarageStats.remainingTankStatus(
+            currentOdometerKm: appState.liveOdometerKm,
+            entries: fuelLogs
+        )
+    }
+
+    private var isShowingRoutePreview: Bool {
+        !appState.navigationEngine.isNavigating &&
+            (!appState.navigationEngine.routeOptions.isEmpty ||
+             (appState.navigationEngine.isSearchingRoutes && appState.navigationEngine.destinationCoordinate != nil))
+    }
 
     private var pillBackground: Color {
         appState.isDaySunModeActive ? Color.white.opacity(0.92) : Color.black.opacity(0.68)
@@ -40,7 +58,7 @@ struct NavigationTabView: View {
 
     var body: some View {
         ZStack {
-            // Full-screen interactive MapKit cockpit
+            // Full-screen interactive MapKit cockpit (edge-to-edge in landscape)
             NavigationMapRepresentable(
                 userLocation: appState.locationEngine.currentLocation,
                 courseDegrees: appState.locationEngine.courseDegrees,
@@ -74,164 +92,13 @@ struct NavigationTabView: View {
                     handleMapLongPress(coord)
                 }
             )
-            .ignoresSafeArea(edges: .top)
+            .ignoresSafeArea(edges: [.top, .horizontal])
 
-            // Overlay HUD controls
-            VStack(spacing: 10) {
-                topHUDArea
-                    .padding(.horizontal, 12)
-                    .padding(.top, 8)
-
-                // Weather, Lean Telemetry, Day Sun & Utility Controls
-                HStack(spacing: 6) {
-                    if let wx = appState.weatherService.currentWeather {
-                        HStack(spacing: 4) {
-                            Image(systemName: wx.symbolName)
-                                .foregroundStyle(HimaTheme.amber)
-                            Text("\(Int(wx.temperatureC.rounded()))° • \(Int(wx.windSpeedKmh.rounded())) km/h")
-                                .font(.caption2.bold())
-                                .foregroundStyle(pillForeground)
-                            if wx.precipitationProbability >= 25 {
-                                Text("\(wx.precipitationProbability)%")
-                                    .font(.caption2.bold())
-                                    .foregroundStyle(appState.isDaySunModeActive ? .blue : HimaTheme.routeCyan)
-                            }
-                        }
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 6)
-                        .background(pillBackground)
-                        .clipShape(Capsule())
-                    }
-
-                    if appState.safetyService.isTelemetryEnabled &&
-                        (appState.recorder.isRecording || appState.navigationEngine.isNavigating || appState.locationEngine.speedKmh >= 8) {
-                        Button {
-                            appState.safetyService.calibrateLeanZero()
-                            appState.showToast("Inclinación calibrada en 0°")
-                        } label: {
-                            HStack(spacing: 4) {
-                                Image(systemName: "angle")
-                                    .foregroundStyle(HimaTheme.amber)
-                                Text("\(Int(abs(appState.safetyService.leanAngleDegrees).rounded()))°")
-                                    .font(.caption2.bold())
-                                    .foregroundStyle(pillForeground)
-                            }
-                            .padding(.horizontal, 9)
-                            .padding(.vertical, 6)
-                            .background(pillBackground)
-                            .clipShape(Capsule())
-                        }
-                    }
-
-                    if let avg = appState.radarEngine.activeSectionAvgSpeedKmh,
-                       let lim = appState.radarEngine.activeSectionLimitKmh {
-                        Text("TRAMO \(Int(avg.rounded()))/\(lim)")
-                            .font(.caption2.bold())
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 9)
-                            .padding(.vertical, 6)
-                            .background(avg > Double(lim) ? HimaTheme.alertRed : HimaTheme.warningOrange)
-                            .clipShape(Capsule())
-                    }
-
-                    Spacer()
-
-                    Button {
-                        appState.cycleMapDisplayTheme()
-                    } label: {
-                        Image(systemName: appState.mapDisplayTheme.systemImage)
-                            .font(.caption.bold())
-                            .foregroundStyle(appState.isDaySunModeActive ? .orange : HimaTheme.amber)
-                            .frame(minWidth: 40, minHeight: 40)
-                            .background(pillBackground)
-                            .clipShape(Circle())
-                    }
-
-                    Button {
-                        appState.isPocketModeActive = true
-                    } label: {
-                        Image(systemName: "moon.fill")
-                            .font(.caption.bold())
-                            .foregroundStyle(appState.isDaySunModeActive ? .black : HimaTheme.amber)
-                            .frame(minWidth: 40, minHeight: 40)
-                            .background(pillBackground)
-                            .clipShape(Circle())
-                    }
-
-                    Button {
-                        if let url = appState.safetyService.whatsAppShareURL(coord: appState.locationEngine.currentLocation?.coordinate) {
-                            UIApplication.shared.open(url)
-                        }
-                    } label: {
-                        Image(systemName: "paperplane.fill")
-                            .font(.caption.bold())
-                            .foregroundStyle(appState.isDaySunModeActive ? .blue : HimaTheme.routeCyan)
-                            .frame(minWidth: 40, minHeight: 40)
-                            .background(pillBackground)
-                            .clipShape(Circle())
-                    }
-                }
-                .padding(.horizontal, 12)
-
-                // Approaching Uruguay MTOP Toll Pill
-                if let toll = appState.tollMonitor.activeApproachingToll {
-                    HStack(spacing: 6) {
-                        Image(systemName: "road.lanes")
-                            .foregroundStyle(HimaTheme.amber)
-                        Text("Peaje \(toll.booth.name) • \(GeoMath.formatDistanceCompact(toll.distanceMeters)) (Telepeaje)")
-                            .font(.caption.bold())
-                            .foregroundStyle(.white)
-                    }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .background(Color.black.opacity(0.82))
-                    .overlay(Capsule().stroke(HimaTheme.amber.opacity(0.75), lineWidth: 1))
-                    .clipShape(Capsule())
-                    .transition(.move(edge: .top).combined(with: .opacity))
-                }
-
-                // Waze-style Active Radar Alert Card
-                if let alert = appState.radarEngine.activeAlert {
-                    activeRadarBanner(alert)
-                        .padding(.horizontal, 12)
-                        .transition(.move(edge: .top).combined(with: .opacity))
-                }
-
-                // Active Tripper Dash pill when connected/simulating
-                if appState.tripperManager.connectionState == .projecting {
-                    HStack(spacing: 6) {
-                        Circle().fill(HimaTheme.safeGreen).frame(width: 8, height: 8)
-                        Text("Tripper Dash TFT en vivo • \(Int(appState.tripperManager.actualFPS.rounded())) FPS")
-                            .font(.caption.bold())
-                            .foregroundStyle(.white)
-                    }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .background(Color.black.opacity(0.75))
-                    .clipShape(Capsule())
-                }
-
-                Spacer()
-
-                // Floating Long-Press Pin Card
-                if let pinCoord = droppedPinCoord {
-                    droppedPinCard(pinCoord)
-                        .padding(.horizontal, 12)
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
-                }
-
-                // Bottom area: either RoutePreviewSheet card or Riding Controls HUD
-                if !appState.navigationEngine.isNavigating &&
-                    (!appState.navigationEngine.routeOptions.isEmpty ||
-                     (appState.navigationEngine.isSearchingRoutes && appState.navigationEngine.destinationCoordinate != nil)) {
-                    routeOptionsCard
-                        .padding(.horizontal, 12)
-                        .padding(.bottom, 10)
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
+            Group {
+                if isLandscape {
+                    landscapeHUDOverlay
                 } else {
-                    bottomRidingHUD
-                        .padding(.horizontal, 12)
-                        .padding(.bottom, 10)
+                    portraitHUDOverlay
                 }
             }
             .animation(.spring(response: 0.35, dampingFraction: 0.85), value: appState.radarEngine.activeAlert?.id)
@@ -239,6 +106,7 @@ struct NavigationTabView: View {
             .animation(.spring(response: 0.35, dampingFraction: 0.85), value: droppedPinCoord != nil)
             .animation(.spring(response: 0.35, dampingFraction: 0.85), value: appState.navigationEngine.routeOptions.count)
             .animation(.spring(response: 0.35, dampingFraction: 0.85), value: appState.navigationEngine.isNavigating)
+            .animation(.spring(response: 0.35, dampingFraction: 0.85), value: isLandscape)
         }
         .sheet(isPresented: $showSearchSheet) {
             SearchDestinationSheet(mode: .destination, startVoiceImmediately: false)
@@ -282,6 +150,304 @@ struct NavigationTabView: View {
         }
     }
 
+    // MARK: - Portrait HUD Overlay
+
+    private var portraitHUDOverlay: some View {
+        VStack(spacing: 10) {
+            topHUDArea(compact: false)
+                .padding(.horizontal, 12)
+                .padding(.top, 8)
+
+            // Weather, Lean Telemetry, Low Fuel, Day Sun & Utility Controls
+            HStack(spacing: 6) {
+                weatherChip(compact: false)
+                leanAngleChip(compact: false)
+                tramoPill(compact: false)
+                lowFuelPill(compact: false)
+                Spacer()
+                utilityButtons(size: 40)
+            }
+            .padding(.horizontal, 12)
+
+            if let toll = appState.tollMonitor.activeApproachingToll {
+                tollPill(toll, compact: false)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+            }
+
+            if let alert = appState.radarEngine.activeAlert {
+                activeRadarBanner(alert, compact: false)
+                    .padding(.horizontal, 12)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+            }
+
+            tripperLivePill(compact: false)
+
+            Spacer()
+
+            if let pinCoord = droppedPinCoord {
+                droppedPinCard(pinCoord, compact: false)
+                    .padding(.horizontal, 12)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+
+            if isShowingRoutePreview {
+                routeOptionsCard(compact: false)
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, 10)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            } else {
+                bottomRidingHUD
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, 10)
+            }
+        }
+    }
+
+    // MARK: - Landscape Cockpit HUD Overlay (Zero Overlaps)
+
+    private var landscapeHUDOverlay: some View {
+        VStack(spacing: 6) {
+            // Top Row: Compact maneuver/search + stacked radar/toll on left; telemetry + utility buttons on right
+            HStack(alignment: .top, spacing: 8) {
+                VStack(alignment: .leading, spacing: 5) {
+                    topHUDArea(compact: true)
+                    if let toll = appState.tollMonitor.activeApproachingToll {
+                        tollPill(toll, compact: true)
+                            .transition(.move(edge: .top).combined(with: .opacity))
+                    }
+                    if let alert = appState.radarEngine.activeAlert {
+                        activeRadarBanner(alert, compact: true)
+                            .transition(.move(edge: .top).combined(with: .opacity))
+                    }
+                    tripperLivePill(compact: true)
+                }
+                .frame(maxWidth: 310, alignment: .leading)
+
+                Spacer(minLength: 6)
+
+                HStack(spacing: 5) {
+                    weatherChip(compact: true)
+                    leanAngleChip(compact: true)
+                    tramoPill(compact: true)
+                    lowFuelPill(compact: true)
+                    utilityButtons(size: 34)
+                }
+            }
+
+            Spacer(minLength: 4)
+
+            // Bottom Area: compact left-aligned preview/pin OR single-row horizontal riding bar
+            if let pinCoord = droppedPinCoord {
+                HStack {
+                    droppedPinCard(pinCoord, compact: true)
+                        .frame(maxWidth: 350)
+                    Spacer()
+                }
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+
+            if isShowingRoutePreview {
+                HStack(alignment: .bottom) {
+                    routeOptionsCard(compact: true)
+                        .frame(maxWidth: 380)
+                    Spacer()
+                }
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            } else {
+                landscapeBottomRidingHUD
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.top, 4)
+        .padding(.bottom, 4)
+    }
+
+    // MARK: - Reusable HUD Chips & Actions
+
+    @ViewBuilder
+    private func weatherChip(compact: Bool) -> some View {
+        if let wx = appState.weatherService.currentWeather {
+            HStack(spacing: compact ? 3 : 4) {
+                Image(systemName: wx.symbolName)
+                    .foregroundStyle(HimaTheme.amber)
+                Text("\(Int(wx.temperatureC.rounded()))° • \(Int(wx.windSpeedKmh.rounded())) km/h")
+                    .font(.caption2.bold())
+                    .foregroundStyle(pillForeground)
+                    .lineLimit(1)
+                if !compact && wx.precipitationProbability >= 25 {
+                    Text("\(wx.precipitationProbability)%")
+                        .font(.caption2.bold())
+                        .foregroundStyle(appState.isDaySunModeActive ? .blue : HimaTheme.routeCyan)
+                }
+            }
+            .padding(.horizontal, compact ? 7 : 9)
+            .padding(.vertical, compact ? 5 : 6)
+            .background(pillBackground)
+            .clipShape(Capsule())
+        }
+    }
+
+    @ViewBuilder
+    private func leanAngleChip(compact: Bool) -> some View {
+        if appState.safetyService.isTelemetryEnabled &&
+            (appState.recorder.isRecording || appState.navigationEngine.isNavigating || appState.locationEngine.speedKmh >= 8) {
+            Button {
+                appState.safetyService.calibrateLeanZero()
+                appState.showToast("Inclinación calibrada en 0°")
+            } label: {
+                HStack(spacing: compact ? 3 : 4) {
+                    Image(systemName: "angle")
+                        .foregroundStyle(HimaTheme.amber)
+                    Text("\(Int(abs(appState.safetyService.leanAngleDegrees).rounded()))°")
+                        .font(.caption2.bold())
+                        .foregroundStyle(pillForeground)
+                        .lineLimit(1)
+                }
+                .padding(.horizontal, compact ? 7 : 9)
+                .padding(.vertical, compact ? 5 : 6)
+                .background(pillBackground)
+                .clipShape(Capsule())
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func tramoPill(compact: Bool) -> some View {
+        if let avg = appState.radarEngine.activeSectionAvgSpeedKmh,
+           let lim = appState.radarEngine.activeSectionLimitKmh {
+            Text("TRAMO \(Int(avg.rounded()))/\(lim)")
+                .font(.caption2.bold())
+                .foregroundStyle(.white)
+                .padding(.horizontal, compact ? 7 : 9)
+                .padding(.vertical, compact ? 5 : 6)
+                .background(avg > Double(lim) ? HimaTheme.alertRed : HimaTheme.warningOrange)
+                .clipShape(Capsule())
+        }
+    }
+
+    @ViewBuilder
+    private func lowFuelPill(compact: Bool) -> some View {
+        let status = liveTankStatus
+        if status.hasFuelBaseline && status.estimatedRemainingKm <= 65 {
+            Button {
+                routeNearestANCAPFuelStation()
+            } label: {
+                HStack(spacing: 3) {
+                    Image(systemName: "fuelpump.fill")
+                    Text("~\(Int(status.estimatedRemainingKm.rounded())) km")
+                        .lineLimit(1)
+                }
+                .font(.caption2.bold())
+                .foregroundStyle(.white)
+                .padding(.horizontal, compact ? 7 : 9)
+                .padding(.vertical, compact ? 5 : 6)
+                .background(status.estimatedRemainingKm <= 35 ? HimaTheme.alertRed : HimaTheme.warningOrange)
+                .clipShape(Capsule())
+            }
+        }
+    }
+
+    private func utilityButtons(size: CGFloat) -> some View {
+        HStack(spacing: size < 38 ? 5 : 6) {
+            Button {
+                appState.cycleMapDisplayTheme()
+            } label: {
+                Image(systemName: appState.mapDisplayTheme.systemImage)
+                    .font(.caption.bold())
+                    .foregroundStyle(appState.isDaySunModeActive ? .orange : HimaTheme.amber)
+                    .frame(width: size, height: size)
+                    .background(pillBackground)
+                    .clipShape(Circle())
+            }
+
+            Button {
+                appState.isPocketModeActive = true
+            } label: {
+                Image(systemName: "moon.fill")
+                    .font(.caption.bold())
+                    .foregroundStyle(appState.isDaySunModeActive ? .black : HimaTheme.amber)
+                    .frame(width: size, height: size)
+                    .background(pillBackground)
+                    .clipShape(Circle())
+            }
+
+            Button {
+                if let url = appState.safetyService.whatsAppShareURL(coord: appState.locationEngine.currentLocation?.coordinate) {
+                    UIApplication.shared.open(url)
+                }
+            } label: {
+                Image(systemName: "paperplane.fill")
+                    .font(.caption.bold())
+                    .foregroundStyle(appState.isDaySunModeActive ? .blue : HimaTheme.routeCyan)
+                    .frame(width: size, height: size)
+                    .background(pillBackground)
+                    .clipShape(Circle())
+            }
+        }
+    }
+
+    private func tollPill(_ toll: (booth: UruguayTollBooth, distanceMeters: Double), compact: Bool) -> some View {
+        HStack(spacing: 5) {
+            Image(systemName: "road.lanes")
+                .foregroundStyle(HimaTheme.amber)
+            Text(compact
+                 ? "Peaje \(toll.booth.name) • \(GeoMath.formatDistanceCompact(toll.distanceMeters))"
+                 : "Peaje \(toll.booth.name) • \(GeoMath.formatDistanceCompact(toll.distanceMeters)) (Telepeaje)")
+                .font(.caption2.bold())
+                .foregroundStyle(.white)
+                .lineLimit(1)
+        }
+        .padding(.horizontal, compact ? 9 : 12)
+        .padding(.vertical, compact ? 4 : 6)
+        .background(Color.black.opacity(0.84))
+        .overlay(Capsule().stroke(HimaTheme.amber.opacity(0.75), lineWidth: 1))
+        .clipShape(Capsule())
+    }
+
+    @ViewBuilder
+    private func tripperLivePill(compact: Bool) -> some View {
+        if appState.tripperManager.connectionState == .projecting {
+            HStack(spacing: 5) {
+                Circle().fill(HimaTheme.safeGreen).frame(width: 7, height: 7)
+                Text(compact
+                     ? "TFT • \(Int(appState.tripperManager.actualFPS.rounded())) FPS"
+                     : "Tripper Dash TFT en vivo • \(Int(appState.tripperManager.actualFPS.rounded())) FPS")
+                    .font(.caption2.bold())
+                    .foregroundStyle(.white)
+            }
+            .padding(.horizontal, compact ? 9 : 12)
+            .padding(.vertical, compact ? 4 : 6)
+            .background(Color.black.opacity(0.75))
+            .clipShape(Capsule())
+        }
+    }
+
+    private func routeNearestANCAPFuelStation() {
+        let origin = appState.locationEngine.currentLocation?.coordinate ?? CLLocationCoordinate2D(latitude: -34.9011, longitude: -56.1645)
+        let cams = appState.allCamerasSnapshot()
+        if appState.navigationEngine.isNavigating && !appState.navigationEngine.isFollowingGPXTrack {
+            appState.showToast("Buscando ANCAP cercana…")
+            Task {
+                await appState.navigationEngine.searchNearestPOIForWaypoint(
+                    query: "ANCAP",
+                    from: origin,
+                    cameras: cams,
+                    radarEngine: appState.radarEngine
+                )
+            }
+        } else {
+            appState.showToast("Trazando ruta a ANCAP cercana…")
+            Task {
+                await appState.navigationEngine.searchNearestPOI(
+                    query: "ANCAP",
+                    from: origin,
+                    cameras: cams,
+                    radarEngine: appState.radarEngine
+                )
+            }
+        }
+    }
+
     private func handleMapLongPress(_ coord: CLLocationCoordinate2D) {
         droppedPinCoord = coord
         droppedPinTitle = "Buscando dirección…"
@@ -301,14 +467,14 @@ struct NavigationTabView: View {
         }
     }
 
-    private func droppedPinCard(_ coord: CLLocationCoordinate2D) -> some View {
-        VStack(spacing: 10) {
+    private func droppedPinCard(_ coord: CLLocationCoordinate2D, compact: Bool) -> some View {
+        VStack(spacing: compact ? 8 : 10) {
             HStack {
                 Image(systemName: "mappin.and.ellipse")
                     .foregroundStyle(HimaTheme.amber)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(droppedPinTitle)
-                        .font(.subheadline.bold())
+                        .font((compact ? Font.caption : Font.subheadline).bold())
                         .foregroundStyle(.white)
                         .lineLimit(1)
                     Text(String(format: "%.5f, %.5f", coord.latitude, coord.longitude))
@@ -320,12 +486,12 @@ struct NavigationTabView: View {
                     droppedPinCoord = nil
                 } label: {
                     Image(systemName: "xmark.circle.fill")
-                        .font(.title3)
+                        .font(compact ? .body : .title3)
                         .foregroundStyle(HimaTheme.textSecondary)
                 }
             }
 
-            HStack(spacing: 8) {
+            HStack(spacing: compact ? 6 : 8) {
                 Button {
                     let name = droppedPinTitle == "Buscando dirección…" ? "Punto en mapa" : droppedPinTitle
                     let origin = appState.locationEngine.currentLocation?.coordinate
@@ -348,7 +514,7 @@ struct NavigationTabView: View {
                     Label("Ir aquí", systemImage: "location.north.fill")
                         .font(.caption.bold())
                         .foregroundStyle(.black)
-                        .frame(maxWidth: .infinity, minHeight: 36)
+                        .frame(maxWidth: .infinity, minHeight: compact ? 32 : 36)
                         .background(HimaTheme.amber)
                         .clipShape(Capsule())
                 }
@@ -371,8 +537,8 @@ struct NavigationTabView: View {
                         Label("+ Parada", systemImage: "flag.fill")
                             .font(.caption.bold())
                             .foregroundStyle(.black)
-                            .padding(.horizontal, 10)
-                            .frame(minHeight: 36)
+                            .padding(.horizontal, compact ? 8 : 10)
+                            .frame(minHeight: compact ? 32 : 36)
                             .background(HimaTheme.routeCyan)
                             .clipShape(Capsule())
                     }
@@ -384,7 +550,7 @@ struct NavigationTabView: View {
                     Image(systemName: "star.fill")
                         .font(.caption.bold())
                         .foregroundStyle(HimaTheme.amber)
-                        .frame(width: 38, height: 36)
+                        .frame(width: compact ? 34 : 38, height: compact ? 32 : 36)
                         .background(HimaTheme.bgElevated)
                         .clipShape(Capsule())
                 }
@@ -397,84 +563,88 @@ struct NavigationTabView: View {
                     Image(systemName: "exclamationmark.triangle.fill")
                         .font(.caption.bold())
                         .foregroundStyle(HimaTheme.warningOrange)
-                        .frame(width: 38, height: 36)
+                        .frame(width: compact ? 34 : 38, height: compact ? 32 : 36)
                         .background(HimaTheme.bgElevated)
                         .clipShape(Capsule())
                 }
             }
         }
-        .padding(12)
-        .himaCard(cornerRadius: 18, strokeColor: HimaTheme.amber.opacity(0.65))
+        .padding(compact ? 9 : 12)
+        .himaCard(cornerRadius: compact ? 15 : 18, strokeColor: HimaTheme.amber.opacity(0.65))
     }
 
     // MARK: - Top HUD
 
     @ViewBuilder
-    private var topHUDArea: some View {
+    private func topHUDArea(compact: Bool) -> some View {
         if appState.navigationEngine.isNavigating {
-            HStack(spacing: 14) {
+            HStack(spacing: compact ? 10 : 14) {
                 Image(systemName: appState.navigationEngine.currentManeuver.systemImage)
-                    .font(.system(size: 36, weight: .black))
+                    .font(.system(size: compact ? 22 : 36, weight: .black))
                     .foregroundStyle(HimaTheme.amber)
-                    .frame(width: 58, height: 58)
+                    .frame(width: compact ? 40 : 58, height: compact ? 40 : 58)
                     .background(HimaTheme.bgElevated)
-                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: compact ? 12 : 16, style: .continuous))
 
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: compact ? 1 : 2) {
                     Text(GeoMath.formatDistance(appState.navigationEngine.distanceToNextTurnMeters))
-                        .font(.system(size: 28, weight: .black, design: .rounded))
+                        .font(.system(size: compact ? 19 : 28, weight: .black, design: .rounded))
                         .foregroundStyle(.white)
+                        .lineLimit(1)
                     Text(appState.navigationEngine.currentInstruction.isEmpty ? "Continuá por la ruta" : appState.navigationEngine.currentInstruction)
-                        .font(.system(size: 15, weight: .semibold))
+                        .font(.system(size: compact ? 12 : 15, weight: .semibold))
                         .foregroundStyle(HimaTheme.routeCyan)
                         .lineLimit(2)
                 }
-                Spacer()
+                Spacer(minLength: 4)
             }
-            .padding(14)
-            .himaCard(cornerRadius: 22, strokeColor: HimaTheme.routeCyan.opacity(0.65))
-            .shadow(color: .black.opacity(0.55), radius: 12, y: 6)
+            .padding(.horizontal, compact ? 10 : 14)
+            .padding(.vertical, compact ? 8 : 14)
+            .himaCard(cornerRadius: compact ? 16 : 22, strokeColor: HimaTheme.routeCyan.opacity(0.65))
+            .shadow(color: .black.opacity(0.55), radius: compact ? 8 : 12, y: compact ? 3 : 6)
         } else {
-            VStack(spacing: 8) {
+            VStack(spacing: compact ? 5 : 8) {
                 HStack(spacing: 0) {
                     Button {
                         showSearchSheet = true
                     } label: {
-                        HStack(spacing: 12) {
+                        HStack(spacing: compact ? 8 : 12) {
                             Image(systemName: "magnifyingglass")
-                                .font(.system(size: 18, weight: .bold))
+                                .font(.system(size: compact ? 15 : 18, weight: .bold))
                                 .foregroundStyle(HimaTheme.amber)
-                            Text(appState.navigationEngine.isSearchingRoutes ? "Calculando ruta…" : "¿A dónde vamos en la Hima?")
-                                .font(.system(size: 16, weight: .semibold))
+                            Text(appState.navigationEngine.isSearchingRoutes ? "Calculando ruta…" : (compact ? "¿A dónde vamos?" : "¿A dónde vamos en la Hima?"))
+                                .font(.system(size: compact ? 14 : 16, weight: .semibold))
                                 .foregroundStyle(HimaTheme.textPrimary)
-                            Spacer()
+                                .lineLimit(1)
+                            Spacer(minLength: 4)
                             if appState.navigationEngine.isSearchingRoutes {
                                 ProgressView().tint(HimaTheme.amber)
                             }
                         }
-                        .padding(.leading, 16)
-                        .padding(.trailing, 8)
-                        .frame(minHeight: 54)
+                        .padding(.leading, compact ? 12 : 16)
+                        .padding(.trailing, 6)
+                        .frame(minHeight: compact ? 44 : 54)
                     }
 
                     Button {
                         showVoiceSearchSheet = true
                     } label: {
                         Image(systemName: "mic.fill")
-                            .font(.system(size: 18, weight: .bold))
+                            .font(.system(size: compact ? 15 : 18, weight: .bold))
                             .foregroundStyle(HimaTheme.amber)
-                            .frame(width: 48, height: 54)
+                            .frame(width: compact ? 40 : 48, height: compact ? 44 : 54)
                     }
                 }
-                .himaCard(cornerRadius: 18, strokeColor: HimaTheme.amber.opacity(0.45))
-                .shadow(color: .black.opacity(0.45), radius: 10, y: 4)
+                .himaCard(cornerRadius: compact ? 14 : 18, strokeColor: HimaTheme.amber.opacity(0.45))
+                .shadow(color: .black.opacity(0.45), radius: compact ? 6 : 10, y: compact ? 2 : 4)
 
                 if let err = appState.navigationEngine.searchErrorMessage {
                     Text(err)
-                        .font(.caption.bold())
+                        .font(.caption2.bold())
                         .foregroundStyle(.white)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
+                        .lineLimit(2)
+                        .padding(.horizontal, compact ? 10 : 12)
+                        .padding(.vertical, compact ? 4 : 6)
                         .background(HimaTheme.alertRed.opacity(0.9))
                         .clipShape(Capsule())
                 }
@@ -484,98 +654,62 @@ struct NavigationTabView: View {
 
     // MARK: - Waze-style Active Radar Banner
 
-    private func activeRadarBanner(_ alert: ActiveRadarAlert) -> some View {
+    private func activeRadarBanner(_ alert: ActiveRadarAlert, compact: Bool) -> some View {
         let bgColor: Color = alert.isOverspeeding ? HimaTheme.alertRed : (alert.severity == .imminent ? HimaTheme.warningOrange : HimaTheme.bgCard)
         let borderColor: Color = alert.isOverspeeding ? .white : HimaTheme.amber
         let textColor: Color = (alert.isOverspeeding || alert.severity == .imminent) ? .white : HimaTheme.textPrimary
 
-        return HStack(spacing: 12) {
+        return HStack(spacing: compact ? 8 : 12) {
             Image(systemName: alert.kind.systemImage)
-                .font(.system(size: 28, weight: .black))
+                .font(.system(size: compact ? 18 : 28, weight: .black))
                 .foregroundStyle(alert.isOverspeeding ? .white : alert.kind.color)
-                .frame(width: 48, height: 48)
+                .frame(width: compact ? 32 : 48, height: compact ? 32 : 48)
                 .background(Color.black.opacity(0.25))
                 .clipShape(Circle())
 
-            VStack(alignment: .leading, spacing: 2) {
-                Text(alert.isOverspeeding ? "¡EXCESO DE VELOCIDAD!" : alert.kind.displayName.uppercased())
-                    .font(.system(size: 12, weight: .black))
+            VStack(alignment: .leading, spacing: compact ? 1 : 2) {
+                Text(alert.isOverspeeding ? "¡EXCESO!" : alert.kind.displayName.uppercased())
+                    .font(.system(size: compact ? 10 : 12, weight: .black))
                     .foregroundStyle(textColor.opacity(0.9))
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    .lineLimit(1)
+                HStack(alignment: .firstTextBaseline, spacing: compact ? 5 : 8) {
                     Text(GeoMath.formatDistance(alert.distanceMeters))
-                        .font(.system(size: 24, weight: .black, design: .rounded))
+                        .font(.system(size: compact ? 17 : 24, weight: .black, design: .rounded))
                         .foregroundStyle(textColor)
+                        .lineLimit(1)
                     Text(alert.name)
-                        .font(.caption.weight(.semibold))
+                        .font((compact ? Font.caption2 : Font.caption).weight(.semibold))
                         .foregroundStyle(textColor.opacity(0.85))
                         .lineLimit(1)
                 }
             }
-            Spacer()
+            Spacer(minLength: 4)
 
             if let limit = alert.speedLimitKmh {
                 ZStack {
-                    Circle().fill(.white).frame(width: 50, height: 50)
-                    Circle().stroke(HimaTheme.alertRed, lineWidth: 5).frame(width: 46, height: 46)
+                    Circle().fill(.white).frame(width: compact ? 36 : 50, height: compact ? 36 : 50)
+                    Circle().stroke(HimaTheme.alertRed, lineWidth: compact ? 4 : 5).frame(width: compact ? 32 : 46, height: compact ? 32 : 46)
                     Text("\(limit)")
-                        .font(.system(size: 19, weight: .black, design: .rounded))
+                        .font(.system(size: compact ? 14 : 19, weight: .black, design: .rounded))
                         .foregroundStyle(.black)
                 }
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
+        .padding(.horizontal, compact ? 10 : 14)
+        .padding(.vertical, compact ? 7 : 12)
         .background(bgColor.opacity(0.96))
-        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: compact ? 14 : 20, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .stroke(borderColor, lineWidth: 2)
+            RoundedRectangle(cornerRadius: compact ? 14 : 20, style: .continuous)
+                .stroke(borderColor, lineWidth: compact ? 1.5 : 2)
         )
-        .shadow(color: bgColor.opacity(0.5), radius: 12, y: 4)
+        .shadow(color: bgColor.opacity(0.5), radius: compact ? 6 : 12, y: compact ? 2 : 4)
     }
 
     // MARK: - Route Options Preview Sheet
 
-    private var routeOptionsCard: some View {
-        VStack(spacing: 12) {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(appState.navigationEngine.destinationName)
-                        .font(.headline.bold())
-                        .foregroundStyle(HimaTheme.textPrimary)
-                        .lineLimit(1)
-                    Text("Elegí una ruta • revisá radares en el camino")
-                        .font(.caption)
-                        .foregroundStyle(HimaTheme.textSecondary)
-                }
-                Spacer()
-                if let destCoord = appState.navigationEngine.destinationCoordinate {
-                    let existing = favorites.first { GeoMath.haversineDistance($0.coordinate, destCoord) < 80 }
-                    Button {
-                        if let existing {
-                            modelContext.delete(existing)
-                            try? modelContext.save()
-                            appState.showToast("Favorito eliminado")
-                        } else {
-                            showSaveFavoriteSheet = true
-                        }
-                    } label: {
-                        Image(systemName: existing != nil ? "star.fill" : "star")
-                            .font(.title3)
-                            .foregroundStyle(existing != nil ? HimaTheme.amber : HimaTheme.textSecondary)
-                    }
-                    .padding(.trailing, 4)
-                }
-                Button {
-                    appState.navigationEngine.stopNavigation()
-                    appState.locationEngine.stopSimulation()
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.title2)
-                        .foregroundStyle(HimaTheme.textSecondary)
-                }
-            }
-
+    private func routeOptionsCard(compact: Bool) -> some View {
+        let bodyContent = VStack(spacing: compact ? 8 : 12) {
             if appState.navigationEngine.routeOptions.isEmpty && appState.navigationEngine.isSearchingRoutes {
                 HStack(spacing: 10) {
                     ProgressView().tint(HimaTheme.amber)
@@ -584,7 +718,7 @@ struct NavigationTabView: View {
                         .foregroundStyle(HimaTheme.textSecondary)
                 }
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 14)
+                .padding(.vertical, compact ? 10 : 14)
             }
 
             ForEach(appState.navigationEngine.routeOptions) { opt in
@@ -592,11 +726,11 @@ struct NavigationTabView: View {
                 Button {
                     appState.navigationEngine.selectedOptionID = opt.id
                 } label: {
-                    HStack(spacing: 12) {
+                    HStack(spacing: compact ? 8 : 12) {
                         VStack(alignment: .leading, spacing: 3) {
-                            HStack(spacing: 6) {
+                            HStack(spacing: 5) {
                                 Text(opt.label)
-                                    .font(.subheadline.bold())
+                                    .font((compact ? Font.caption : Font.subheadline).bold())
                                     .foregroundStyle(isSelected ? HimaTheme.routeCyan : HimaTheme.textPrimary)
                                 if opt.radarsOnRouteCount > 0 {
                                     HStack(spacing: 3) {
@@ -605,7 +739,7 @@ struct NavigationTabView: View {
                                     }
                                     .font(.caption2.bold())
                                     .foregroundStyle(.white)
-                                    .padding(.horizontal, 7)
+                                    .padding(.horizontal, 6)
                                     .padding(.vertical, 2)
                                     .background(HimaTheme.alertRed)
                                     .clipShape(Capsule())
@@ -613,7 +747,7 @@ struct NavigationTabView: View {
                                     Text("Sin radares")
                                         .font(.caption2.bold())
                                         .foregroundStyle(HimaTheme.safeGreen)
-                                        .padding(.horizontal, 7)
+                                        .padding(.horizontal, 6)
                                         .padding(.vertical, 2)
                                         .background(HimaTheme.safeGreen.opacity(0.18))
                                         .clipShape(Capsule())
@@ -623,7 +757,7 @@ struct NavigationTabView: View {
                                     Text("\(opt.tollsOnRoute.count) peaje\(opt.tollsOnRoute.count == 1 ? "" : "s")")
                                         .font(.caption2.bold())
                                         .foregroundStyle(.black)
-                                        .padding(.horizontal, 7)
+                                        .padding(.horizontal, 6)
                                         .padding(.vertical, 2)
                                         .background(HimaTheme.amber)
                                         .clipShape(Capsule())
@@ -631,14 +765,14 @@ struct NavigationTabView: View {
                                     Text("Sin peajes")
                                         .font(.caption2.bold())
                                         .foregroundStyle(HimaTheme.textSecondary)
-                                        .padding(.horizontal, 7)
+                                        .padding(.horizontal, 6)
                                         .padding(.vertical, 2)
                                         .background(HimaTheme.bgPrimary.opacity(0.55))
                                         .clipShape(Capsule())
                                 }
                             }
                             Text(opt.subtitle)
-                                .font(.caption)
+                                .font(.caption2)
                                 .foregroundStyle(HimaTheme.textSecondary)
                                 .lineLimit(1)
                             if isSelected && !opt.tollsOnRoute.isEmpty {
@@ -651,14 +785,14 @@ struct NavigationTabView: View {
                         Spacer()
                         VStack(alignment: .trailing, spacing: 1) {
                             Text(GeoMath.formatDuration(opt.totalTravelTimeSeconds))
-                                .font(.subheadline.bold())
+                                .font((compact ? Font.caption : Font.subheadline).bold())
                                 .foregroundStyle(HimaTheme.textPrimary)
                             Text(GeoMath.formatDistance(opt.totalDistanceMeters))
-                                .font(.caption)
+                                .font(.caption2)
                                 .foregroundStyle(HimaTheme.textSecondary)
                         }
                     }
-                    .padding(12)
+                    .padding(compact ? 9 : 12)
                     .background(isSelected ? HimaTheme.routeCyan.opacity(0.14) : HimaTheme.bgElevated)
                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                     .overlay(
@@ -716,10 +850,7 @@ struct NavigationTabView: View {
 
             // 17L Tank Range Warning Banner
             if let chosen = appState.navigationEngine.selectedOption {
-                let tankStatus = GarageStats.remainingTankStatus(
-                    currentOdometerKm: appState.motorcycleOdometerKm,
-                    entries: fuelLogs
-                )
+                let tankStatus = liveTankStatus
                 let selectedDistKm = chosen.totalDistanceMeters / 1000.0
                 if tankStatus.hasFuelBaseline && selectedDistKm > tankStatus.estimatedRemainingKm * 0.85 {
                     HStack(spacing: 8) {
@@ -805,8 +936,61 @@ struct NavigationTabView: View {
                     Spacer()
                 }
             }
+        }
 
-            HStack(spacing: 10) {
+        return VStack(spacing: compact ? 8 : 12) {
+            // Pinned Header
+            HStack {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(appState.navigationEngine.destinationName)
+                        .font((compact ? Font.subheadline : Font.headline).bold())
+                        .foregroundStyle(HimaTheme.textPrimary)
+                        .lineLimit(1)
+                    if !compact {
+                        Text("Elegí una ruta • revisá radares en el camino")
+                            .font(.caption)
+                            .foregroundStyle(HimaTheme.textSecondary)
+                    }
+                }
+                Spacer()
+                if let destCoord = appState.navigationEngine.destinationCoordinate {
+                    let existing = favorites.first { GeoMath.haversineDistance($0.coordinate, destCoord) < 80 }
+                    Button {
+                        if let existing {
+                            modelContext.delete(existing)
+                            try? modelContext.save()
+                            appState.showToast("Favorito eliminado")
+                        } else {
+                            showSaveFavoriteSheet = true
+                        }
+                    } label: {
+                        Image(systemName: existing != nil ? "star.fill" : "star")
+                            .font(compact ? .body : .title3)
+                            .foregroundStyle(existing != nil ? HimaTheme.amber : HimaTheme.textSecondary)
+                    }
+                    .padding(.trailing, 4)
+                }
+                Button {
+                    appState.navigationEngine.stopNavigation()
+                    appState.locationEngine.stopSimulation()
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(compact ? .title3 : .title2)
+                        .foregroundStyle(HimaTheme.textSecondary)
+                }
+            }
+
+            if compact {
+                ScrollView(.vertical, showsIndicators: false) {
+                    bodyContent
+                }
+                .frame(maxHeight: 165)
+            } else {
+                bodyContent
+            }
+
+            // Pinned Action Buttons
+            HStack(spacing: compact ? 8 : 10) {
                 Button {
                     if let chosen = appState.navigationEngine.selectedOption {
                         appState.roadSpeedService.prefetch(around: chosen.coordinates)
@@ -817,6 +1001,9 @@ struct NavigationTabView: View {
                     }
                 } label: {
                     Label("Simular", systemImage: "play.fill")
+                        .font(compact ? .caption.bold() : .body.bold())
+                        .padding(.horizontal, compact ? 10 : 0)
+                        .frame(minHeight: compact ? 38 : nil)
                 }
                 .buttonStyle(GloveButtonStyle(background: HimaTheme.bgElevated, foreground: HimaTheme.routeCyan))
                 .disabled(appState.navigationEngine.selectedOption == nil)
@@ -833,239 +1020,263 @@ struct NavigationTabView: View {
                     }
                 } label: {
                     Label("INICIAR", systemImage: "location.north.fill")
-                        .frame(maxWidth: .infinity)
+                        .font(compact ? .caption.bold() : .body.bold())
+                        .frame(maxWidth: .infinity, minHeight: compact ? 38 : nil)
                 }
                 .buttonStyle(GloveButtonStyle(background: HimaTheme.amber, foreground: .black))
                 .disabled(appState.navigationEngine.selectedOption == nil)
             }
         }
-        .padding(14)
-        .himaCard(cornerRadius: 22, strokeColor: HimaTheme.amber.opacity(0.5))
-        .shadow(color: .black.opacity(0.6), radius: 14, y: 6)
+        .padding(compact ? 10 : 14)
+        .himaCard(cornerRadius: compact ? 18 : 22, strokeColor: HimaTheme.amber.opacity(0.5))
+        .shadow(color: .black.opacity(0.6), radius: compact ? 8 : 14, y: compact ? 3 : 6)
     }
 
-    // MARK: - Bottom Riding HUD
+    // MARK: - Bottom Riding HUD (Portrait)
 
     private var bottomRidingHUD: some View {
         VStack(spacing: 10) {
             HStack(alignment: .bottom) {
-                // Digital Speedometer + Live Street Speed Limit Sign
-                HStack(alignment: .bottom, spacing: 8) {
-                    VStack(spacing: 4) {
-                        Text("\(Int(appState.locationEngine.speedKmh.rounded()))")
-                            .font(.system(size: 38, weight: .black, design: .rounded))
-                            .foregroundStyle(appState.isOverspeedingNow ? HimaTheme.alertRed : .white)
-                        Text("KM/H")
-                            .font(.system(size: 11, weight: .bold))
-                            .foregroundStyle(HimaTheme.amber)
-                        if appState.recorder.isRecording {
-                            HStack(spacing: 4) {
-                                Circle().fill(HimaTheme.alertRed).frame(width: 7, height: 7)
-                                Text(GeoMath.formatDistanceCompact(appState.recorder.distanceMeters))
-                                    .font(.caption2.bold())
-                                    .foregroundStyle(.white)
-                            }
-                            .padding(.top, 2)
-                        }
-                    }
-                    .frame(width: 88, height: appState.recorder.isRecording ? 104 : 84)
-                    .himaCard(cornerRadius: 20, strokeColor: (appState.isOverspeedingNow ? HimaTheme.alertRed : HimaTheme.amber).opacity(0.75))
-                    .shadow(color: .black.opacity(0.55), radius: 10, y: 4)
+                speedometerCluster(compact: false)
+                Spacer()
+                VStack(spacing: 10) {
+                    floatingActionButtons(compact: false)
+                }
+            }
 
-                    if let limit = appState.effectiveSpeedLimitKmh {
-                        VStack(spacing: 2) {
-                            ZStack {
-                                Circle()
-                                    .fill(.white)
-                                    .frame(width: 50, height: 50)
-                                Circle()
-                                    .stroke(HimaTheme.alertRed, lineWidth: 5)
-                                    .frame(width: 46, height: 46)
-                                Text("\(limit)")
-                                    .font(.system(size: 19, weight: .black, design: .rounded))
-                                    .foregroundStyle(.black)
-                            }
-                            .shadow(color: (appState.isOverspeedingNow ? HimaTheme.alertRed : .black).opacity(0.7), radius: appState.isOverspeedingNow ? 10 : 4)
-                            if appState.roadSpeedService.isEstimatedFallback && appState.radarEngine.activeAlert?.speedLimitKmh == nil {
-                                Text("EST.")
-                                    .font(.system(size: 8, weight: .black))
-                                    .foregroundStyle(HimaTheme.textSecondary)
-                            }
-                        }
+            if appState.navigationEngine.isNavigating {
+                activeETAStrip(compact: false)
+            }
+        }
+    }
+
+    // MARK: - Bottom Riding HUD (Landscape — Single Non-Overlapping Row)
+
+    private var landscapeBottomRidingHUD: some View {
+        HStack(alignment: .bottom, spacing: 8) {
+            speedometerCluster(compact: true)
+
+            if appState.navigationEngine.isNavigating {
+                activeETAStrip(compact: true)
+                    .frame(maxWidth: 360)
+            }
+
+            Spacer(minLength: 6)
+
+            HStack(spacing: 7) {
+                floatingActionButtons(compact: true)
+            }
+        }
+    }
+
+    // MARK: - Shared Bottom HUD Components
+
+    private func speedometerCluster(compact: Bool) -> some View {
+        HStack(alignment: .bottom, spacing: compact ? 6 : 8) {
+            VStack(spacing: compact ? 1 : 4) {
+                Text("\(Int(appState.locationEngine.speedKmh.rounded()))")
+                    .font(.system(size: compact ? 28 : 38, weight: .black, design: .rounded))
+                    .foregroundStyle(appState.isOverspeedingNow ? HimaTheme.alertRed : .white)
+                Text("KM/H")
+                    .font(.system(size: compact ? 9 : 11, weight: .bold))
+                    .foregroundStyle(HimaTheme.amber)
+                if appState.recorder.isRecording {
+                    HStack(spacing: 3) {
+                        Circle().fill(HimaTheme.alertRed).frame(width: compact ? 5 : 7, height: compact ? 5 : 7)
+                        Text(GeoMath.formatDistanceCompact(appState.recorder.distanceMeters))
+                            .font(.system(size: compact ? 9 : 11, weight: .bold))
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
+                    }
+                    .padding(.top, compact ? 0 : 2)
+                }
+            }
+            .frame(
+                width: compact ? 68 : 88,
+                height: compact ? (appState.recorder.isRecording ? 66 : 58) : (appState.recorder.isRecording ? 104 : 84)
+            )
+            .himaCard(
+                cornerRadius: compact ? 15 : 20,
+                strokeColor: (appState.isOverspeedingNow ? HimaTheme.alertRed : HimaTheme.amber).opacity(0.75)
+            )
+            .shadow(color: .black.opacity(0.55), radius: compact ? 6 : 10, y: compact ? 2 : 4)
+
+            if let limit = appState.effectiveSpeedLimitKmh {
+                VStack(spacing: 2) {
+                    ZStack {
+                        Circle()
+                            .fill(.white)
+                            .frame(width: compact ? 42 : 50, height: compact ? 42 : 50)
+                        Circle()
+                            .stroke(HimaTheme.alertRed, lineWidth: compact ? 4 : 5)
+                            .frame(width: compact ? 38 : 46, height: compact ? 38 : 46)
+                        Text("\(limit)")
+                            .font(.system(size: compact ? 16 : 19, weight: .black, design: .rounded))
+                            .foregroundStyle(.black)
+                    }
+                    .shadow(color: (appState.isOverspeedingNow ? HimaTheme.alertRed : .black).opacity(0.7), radius: appState.isOverspeedingNow ? 10 : 4)
+                    if appState.roadSpeedService.isEstimatedFallback && appState.radarEngine.activeAlert?.speedLimitKmh == nil {
+                        Text("EST.")
+                            .font(.system(size: 8, weight: .black))
+                            .foregroundStyle(HimaTheme.textSecondary)
                     }
                 }
+            }
+        }
+    }
 
-                Spacer()
+    @ViewBuilder
+    private func floatingActionButtons(compact: Bool) -> some View {
+        let btnSize: CGFloat = compact ? 44 : 52
+        let reportSize: CGFloat = compact ? 48 : 58
 
-                // Right-side Glove-friendly floating buttons
-                VStack(spacing: 10) {
-                    if appState.locationEngine.isSimulating {
-                        Button {
-                            appState.locationEngine.stopSimulation()
-                            appState.showToast("Simulación detenida")
-                        } label: {
-                            HStack(spacing: 5) {
-                                Image(systemName: "stop.fill")
-                                Text("SIM")
-                            }
+        if appState.locationEngine.isSimulating {
+            Button {
+                appState.locationEngine.stopSimulation()
+                appState.showToast("Simulación detenida")
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "stop.fill")
+                    Text("SIM")
+                }
+                .font(.caption.bold())
+                .foregroundStyle(.black)
+                .padding(.horizontal, compact ? 10 : 12)
+                .frame(height: compact ? 36 : 40)
+                .background(HimaTheme.routeCyan)
+                .clipShape(Capsule())
+            }
+        }
+
+        // Recenter map
+        Button {
+            recenterToken += 1
+        } label: {
+            if isMapFollowingUser {
+                Image(systemName: "scope")
+                    .font(.system(size: compact ? 17 : 20, weight: .bold))
+                    .foregroundStyle(HimaTheme.textPrimary)
+                    .frame(width: btnSize, height: btnSize)
+                    .himaCard(cornerRadius: btnSize / 2)
+            } else {
+                Image(systemName: "location.north.fill")
+                    .font(.system(size: compact ? 17 : 20, weight: .bold))
+                    .foregroundStyle(.black)
+                    .frame(width: btnSize, height: btnSize)
+                    .background(HimaTheme.amber)
+                    .clipShape(Circle())
+                    .shadow(color: HimaTheme.amber.opacity(0.55), radius: 8, y: 3)
+            }
+        }
+
+        // Record Ride button
+        Button {
+            if appState.recorder.isRecording {
+                pendingTerrain = .ruta
+                pendingRouteName = ""
+                showSaveRouteAlert = true
+            } else {
+                appState.locationEngine.setBackgroundTrackingEnabled(true)
+                appState.recorder.startRecording(terrain: .ruta)
+                appState.showToast("Grabando ruta GPS")
+            }
+        } label: {
+            VStack(spacing: 1) {
+                Image(systemName: appState.recorder.isRecording ? "stop.circle.fill" : "record.circle")
+                    .font(.system(size: compact ? 18 : 22, weight: .bold))
+                Text(appState.recorder.isRecording ? "FIN" : "REC")
+                    .font(.system(size: compact ? 8 : 9, weight: .black))
+            }
+            .foregroundStyle(appState.recorder.isRecording ? .white : HimaTheme.alertRed)
+            .frame(width: btnSize, height: btnSize)
+            .background(appState.recorder.isRecording ? HimaTheme.alertRed : HimaTheme.bgCard)
+            .clipShape(Circle())
+            .overlay(Circle().stroke(HimaTheme.alertRed.opacity(0.75), lineWidth: 1.5))
+        }
+
+        // Waze-style Quick Report FAB
+        Button {
+            appState.showQuickReportSheet = true
+        } label: {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.system(size: compact ? 19 : 22, weight: .bold))
+                .foregroundStyle(.black)
+                .frame(width: reportSize, height: reportSize)
+                .background(HimaTheme.amber)
+                .clipShape(Circle())
+                .shadow(color: HimaTheme.amber.opacity(0.45), radius: 8, y: 4)
+        }
+    }
+
+    private func activeETAStrip(compact: Bool) -> some View {
+        HStack(spacing: compact ? 8 : 10) {
+            VStack(alignment: .leading, spacing: compact ? 0 : 2) {
+                Text(GeoMath.formatETA(remainingSeconds: appState.navigationEngine.remainingTimeSeconds))
+                    .font(.system(size: compact ? 18 : 22, weight: .black, design: .rounded))
+                    .foregroundStyle(HimaTheme.safeGreen)
+                    .lineLimit(1)
+                if !compact {
+                    Text(appState.navigationEngine.waypoints.isEmpty ? "Llegada" : "Total")
+                        .font(.caption2)
+                        .foregroundStyle(HimaTheme.textSecondary)
+                }
+            }
+            Divider().frame(height: compact ? 24 : 30)
+            VStack(alignment: .leading, spacing: compact ? 0 : 2) {
+                Text(GeoMath.formatDuration(appState.navigationEngine.remainingTimeSeconds))
+                    .font(.system(size: compact ? 13 : 16, weight: .bold))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                if let nextStop = appState.navigationEngine.waypoints.first {
+                    Text("Parada: \(nextStop.name)")
+                        .font(.system(size: compact ? 10 : 11, weight: .bold))
+                        .foregroundStyle(HimaTheme.routeCyan)
+                        .lineLimit(1)
+                } else {
+                    Text(GeoMath.formatDistance(appState.navigationEngine.remainingDistanceMeters))
+                        .font(.system(size: compact ? 10 : 12))
+                        .foregroundStyle(HimaTheme.textSecondary)
+                        .lineLimit(1)
+                }
+            }
+            Spacer(minLength: 4)
+            if !appState.navigationEngine.isFollowingGPXTrack {
+                Button {
+                    showAddWaypointSheet = true
+                } label: {
+                    if compact {
+                        Image(systemName: "plus")
+                            .font(.caption.bold())
+                            .foregroundStyle(.black)
+                            .frame(width: 34, height: 34)
+                            .background(HimaTheme.routeCyan)
+                            .clipShape(Circle())
+                    } else {
+                        Label("Parada", systemImage: "plus")
                             .font(.caption.bold())
                             .foregroundStyle(.black)
                             .padding(.horizontal, 12)
                             .frame(height: 40)
                             .background(HimaTheme.routeCyan)
                             .clipShape(Capsule())
-                        }
-                    }
-
-                    // Recenter map
-                    Button {
-                        recenterToken += 1
-                    } label: {
-                        if isMapFollowingUser {
-                            Image(systemName: "scope")
-                                .font(.system(size: 20, weight: .bold))
-                                .foregroundStyle(HimaTheme.textPrimary)
-                                .frame(width: 52, height: 52)
-                                .himaCard(cornerRadius: 26)
-                        } else {
-                            Image(systemName: "location.north.fill")
-                                .font(.system(size: 20, weight: .bold))
-                                .foregroundStyle(.black)
-                                .frame(width: 52, height: 52)
-                                .background(HimaTheme.amber)
-                                .clipShape(Circle())
-                                .shadow(color: HimaTheme.amber.opacity(0.55), radius: 8, y: 3)
-                        }
-                    }
-
-                    // Record Ride button
-                    Button {
-                        if appState.recorder.isRecording {
-                            pendingTerrain = .ruta
-                            pendingRouteName = ""
-                            showSaveRouteAlert = true
-                        } else {
-                            appState.locationEngine.setBackgroundTrackingEnabled(true)
-                            appState.recorder.startRecording(terrain: .ruta)
-                            appState.showToast("Grabando ruta GPS")
-                        }
-                    } label: {
-                        VStack(spacing: 1) {
-                            Image(systemName: appState.recorder.isRecording ? "stop.circle.fill" : "record.circle")
-                                .font(.system(size: 22, weight: .bold))
-                            Text(appState.recorder.isRecording ? "FIN" : "REC")
-                                .font(.system(size: 9, weight: .black))
-                        }
-                        .foregroundStyle(appState.recorder.isRecording ? .white : HimaTheme.alertRed)
-                        .frame(width: 52, height: 52)
-                        .background(appState.recorder.isRecording ? HimaTheme.alertRed : HimaTheme.bgCard)
-                        .clipShape(Circle())
-                        .overlay(Circle().stroke(HimaTheme.alertRed.opacity(0.75), lineWidth: 1.5))
-                    }
-
-                    // Waze-style Quick Report FAB (+)
-                    Button {
-                        appState.showQuickReportSheet = true
-                    } label: {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                            .font(.system(size: 22, weight: .bold))
-                            .foregroundStyle(.black)
-                            .frame(width: 58, height: 58)
-                            .background(HimaTheme.amber)
-                            .clipShape(Circle())
-                            .shadow(color: HimaTheme.amber.opacity(0.45), radius: 8, y: 4)
                     }
                 }
             }
-
-            // Glove-friendly Mini Music Controls Bar
-            HStack(spacing: 6) {
-                Image(systemName: "music.note")
-                    .foregroundStyle(HimaTheme.amber)
-                Text(appState.musicService.currentTitle)
-                    .font(.caption.bold())
+            Button {
+                appState.navigationEngine.stopNavigation()
+                appState.locationEngine.stopSimulation()
+            } label: {
+                Text("Salir")
+                    .font((compact ? Font.caption : Font.subheadline).bold())
                     .foregroundStyle(.white)
-                    .lineLimit(1)
-                Spacer()
-                Button { appState.musicService.skipPrevious() } label: {
-                    Image(systemName: "backward.fill")
-                        .foregroundStyle(.white)
-                        .frame(minWidth: 44, minHeight: 44)
-                }
-                Button { appState.musicService.togglePlayPause() } label: {
-                    Image(systemName: appState.musicService.isPlaying ? "pause.fill" : "play.fill")
-                        .foregroundStyle(HimaTheme.amber)
-                        .frame(minWidth: 44, minHeight: 44)
-                }
-                Button { appState.musicService.skipNext() } label: {
-                    Image(systemName: "forward.fill")
-                        .foregroundStyle(.white)
-                        .frame(minWidth: 44, minHeight: 44)
-                }
-            }
-            .padding(.leading, 14)
-            .padding(.trailing, 4)
-            .padding(.vertical, 2)
-            .himaCard(cornerRadius: 16)
-
-            // Active Navigation Bottom ETA Strip
-            if appState.navigationEngine.isNavigating {
-                HStack(spacing: 10) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(GeoMath.formatETA(remainingSeconds: appState.navigationEngine.remainingTimeSeconds))
-                            .font(.system(size: 22, weight: .black, design: .rounded))
-                            .foregroundStyle(HimaTheme.safeGreen)
-                        Text(appState.navigationEngine.waypoints.isEmpty ? "Llegada" : "Total")
-                            .font(.caption2)
-                            .foregroundStyle(HimaTheme.textSecondary)
-                    }
-                    Divider().frame(height: 30)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(GeoMath.formatDuration(appState.navigationEngine.remainingTimeSeconds))
-                            .font(.system(size: 16, weight: .bold))
-                            .foregroundStyle(.white)
-                        if let nextStop = appState.navigationEngine.waypoints.first {
-                            Text("Parada: \(nextStop.name)")
-                                .font(.caption2.bold())
-                                .foregroundStyle(HimaTheme.routeCyan)
-                                .lineLimit(1)
-                        } else {
-                            Text(GeoMath.formatDistance(appState.navigationEngine.remainingDistanceMeters))
-                                .font(.caption)
-                                .foregroundStyle(HimaTheme.textSecondary)
-                        }
-                    }
-                    Spacer()
-                    if !appState.navigationEngine.isFollowingGPXTrack {
-                        Button {
-                            showAddWaypointSheet = true
-                        } label: {
-                            Label("Parada", systemImage: "plus")
-                                .font(.caption.bold())
-                                .foregroundStyle(.black)
-                                .padding(.horizontal, 12)
-                                .frame(height: 40)
-                                .background(HimaTheme.routeCyan)
-                                .clipShape(Capsule())
-                        }
-                    }
-                    Button {
-                        appState.navigationEngine.stopNavigation()
-                        appState.locationEngine.stopSimulation()
-                    } label: {
-                        Text("Salir")
-                            .font(.subheadline.bold())
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 16)
-                            .frame(height: 40)
-                            .background(HimaTheme.alertRed)
-                            .clipShape(Capsule())
-                    }
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
-                .himaCard(cornerRadius: 20, strokeColor: HimaTheme.borderSubtle)
+                    .padding(.horizontal, compact ? 12 : 16)
+                    .frame(height: compact ? 34 : 40)
+                    .background(HimaTheme.alertRed)
+                    .clipShape(Capsule())
             }
         }
+        .padding(.horizontal, compact ? 10 : 14)
+        .padding(.vertical, compact ? 6 : 10)
+        .himaCard(cornerRadius: compact ? 16 : 20, strokeColor: HimaTheme.borderSubtle)
     }
 }

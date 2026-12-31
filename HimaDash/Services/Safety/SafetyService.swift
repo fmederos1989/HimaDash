@@ -82,6 +82,32 @@ struct LeanAngleEstimator: Sendable {
         maxRightLeanDegrees = 0
         maxGForce = 1.0
     }
+
+    enum ScreenOrientationKind: Sendable {
+        case portrait
+        case portraitUpsideDown
+        case landscapeLeft
+        case landscapeRight
+    }
+
+    static func orientationAdjustedBankRadians(
+        gravityX: Double,
+        gravityY: Double,
+        gravityZ: Double,
+        orientation: ScreenOrientationKind
+    ) -> Double {
+        guard gravityX.isFinite, gravityY.isFinite, gravityZ.isFinite else { return 0 }
+        switch orientation {
+        case .portrait:
+            return atan2(gravityX, hypot(gravityY, gravityZ))
+        case .portraitUpsideDown:
+            return atan2(-gravityX, hypot(gravityY, gravityZ))
+        case .landscapeLeft:
+            return atan2(gravityY, hypot(gravityX, gravityZ))
+        case .landscapeRight:
+            return atan2(-gravityY, hypot(gravityX, gravityZ))
+        }
+    }
 }
 
 @MainActor
@@ -186,8 +212,14 @@ final class SafetyService: ObservableObject {
                 let u = motion.userAcceleration
                 let totalG = sqrt((g.x + u.x) * (g.x + u.x) + (g.y + u.y) * (g.y + u.y) + (g.z + u.z) * (g.z + u.z))
                 let speed = self.currentSpeedProvider?() ?? 0
-                let roll = motion.attitude.roll
-                self.lastRawRollRadians = roll
+                let orientation = Self.currentScreenOrientation()
+                let bankRadians = LeanAngleEstimator.orientationAdjustedBankRadians(
+                    gravityX: g.x,
+                    gravityY: g.y,
+                    gravityZ: g.z,
+                    orientation: orientation
+                )
+                self.lastRawRollRadians = bankRadians
 
                 if self.isCrashDetectionEnabled && !self.isCrashCountdownActive {
                     if self.crashEvaluator.ingest(gForce: totalG, speedKmh: speed, at: Date()) {
@@ -195,7 +227,7 @@ final class SafetyService: ObservableObject {
                     }
                 }
                 if self.isTelemetryEnabled {
-                    self.leanEstimator.ingest(rollRadians: roll, totalGForce: totalG, speedKmh: speed)
+                    self.leanEstimator.ingest(rollRadians: bankRadians, totalGForce: totalG, speedKmh: speed)
                     self.leanAngleDegrees = self.leanEstimator.currentLeanDegrees
                     self.maxLeftLeanDegrees = self.leanEstimator.maxLeftLeanDegrees
                     self.maxRightLeanDegrees = self.leanEstimator.maxRightLeanDegrees
@@ -225,6 +257,30 @@ final class SafetyService: ObservableObject {
         motionManager.stopDeviceMotionUpdates()
         motionManager.stopAccelerometerUpdates()
         crashEvaluator.reset()
+    }
+
+    private static func currentScreenOrientation() -> LeanAngleEstimator.ScreenOrientationKind {
+        let sceneOrientation = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .first(where: { $0.activationState == .foregroundActive })?
+            .interfaceOrientation
+
+        if let sceneOrientation {
+            switch sceneOrientation {
+            case .portraitUpsideDown: return .portraitUpsideDown
+            case .landscapeLeft: return .landscapeLeft
+            case .landscapeRight: return .landscapeRight
+            case .portrait, .unknown: return .portrait
+            @unknown default: return .portrait
+            }
+        }
+
+        switch UIDevice.current.orientation {
+        case .portraitUpsideDown: return .portraitUpsideDown
+        case .landscapeLeft: return .landscapeRight
+        case .landscapeRight: return .landscapeLeft
+        default: return .portrait
+        }
     }
 
     func calibrateLeanZero() {

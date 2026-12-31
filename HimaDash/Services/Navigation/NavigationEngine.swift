@@ -437,8 +437,123 @@ final class NavigationEngine: NSObject, ObservableObject, MKLocalSearchCompleter
         remainingTimeSeconds = chosen.totalTravelTimeSeconds
         refreshCurrentStepUI()
 
-        let etaText = GeoMath.formatDuration(chosen.totalTravelTimeSeconds)
-        voiceService?.speak("Iniciando ruta hacia \(destinationName). Tiempo estimado \(etaText).", force: true)
+        let etaText = VoiceAlertService.formatSpokenDuration(chosen.totalTravelTimeSeconds)
+        var startPrompt = "Iniciando ruta hacia \(destinationName), tiempo estimado \(etaText)."
+        if distanceToNextTurnMeters > 0 && distanceToNextTurnMeters <= 2500 && currentManeuver != .straight && currentManeuver != .arrive {
+            let firstDist = VoiceAlertService.formatSpokenDistance(distanceToNextTurnMeters)
+            let cleanedFirst = Self.lowercaseLeadingVerb(
+                VoiceAlertService.normalizeTextForSpeech(currentInstruction)
+                    .trimmingCharacters(in: CharacterSet(charactersIn: ". "))
+            )
+            if !cleanedFirst.isEmpty {
+                startPrompt += " En \(firstDist), \(cleanedFirst)."
+            }
+        }
+        voiceService?.speak(startPrompt, force: true, priority: .high)
+    }
+
+    enum TurnPromptPhase: Sendable {
+        case highway1km
+        case advance
+        case close
+        case now
+    }
+
+    nonisolated static func lowercaseLeadingVerb(_ text: String) -> String {
+        let verbs = [
+            "Doblá", "Seguí", "Mantenete", "Tomá",
+            "Incorporate", "Salí", "Andá", "Hacé", "Continuá"
+        ]
+        for verb in verbs {
+            if text.hasPrefix(verb) {
+                let nextIdx = text.index(text.startIndex, offsetBy: verb.count)
+                if nextIdx == text.endIndex || !text[nextIdx].isLetter {
+                    return text.prefix(1).lowercased() + text.dropFirst()
+                }
+            }
+        }
+        return text
+    }
+
+    nonisolated static func buildSpokenTurnPrompt(
+        phase: TurnPromptPhase,
+        distanceMeters: Double,
+        instruction: String,
+        maneuver: ManeuverType,
+        nextInstruction: String? = nil,
+        nextStepDistanceMeters: Double? = nil
+    ) -> String? {
+        if maneuver == .arrive {
+            switch phase {
+            case .now:
+                return "Tu destino está acá adelante."
+            case .close, .advance:
+                return "En \(VoiceAlertService.formatSpokenDistance(distanceMeters)), llegás a tu destino."
+            case .highway1km:
+                return nil
+            }
+        }
+
+        let cleanRaw = VoiceAlertService.normalizeTextForSpeech(instruction)
+            .trimmingCharacters(in: CharacterSet(charactersIn: ". "))
+        let lowerRaw = cleanRaw.lowercased()
+
+        if maneuver == .straight {
+            switch phase {
+            case .advance:
+                guard !cleanRaw.isEmpty,
+                      lowerRaw != "continuá por la ruta",
+                      lowerRaw != "seguí por la ruta" else {
+                    return nil
+                }
+                return "En \(VoiceAlertService.formatSpokenDistance(distanceMeters)), \(lowercaseLeadingVerb(cleanRaw))."
+            case .highway1km, .close, .now:
+                return nil
+            }
+        }
+
+        guard !cleanRaw.isEmpty else { return nil }
+        let leadText = lowercaseLeadingVerb(cleanRaw)
+
+        var chainClause = ""
+        if let nextRaw = nextInstruction,
+           let nextDist = nextStepDistanceMeters,
+           nextDist > 0 {
+            let maxChainDist: Double?
+            let connector: String
+            switch phase {
+            case .close:
+                maxChainDist = 125.0
+                connector = ", y luego "
+            case .now:
+                maxChainDist = 95.0
+                connector = ", y enseguida "
+            case .highway1km, .advance:
+                maxChainDist = nil
+                connector = ""
+            }
+            if let limit = maxChainDist, nextDist <= limit {
+                let nextManeuver = ManeuverType.parse(from: nextRaw)
+                if nextManeuver != .straight && nextManeuver != .arrive {
+                    let cleanNext = VoiceAlertService.normalizeTextForSpeech(nextRaw)
+                        .trimmingCharacters(in: CharacterSet(charactersIn: ". "))
+                    if !cleanNext.isEmpty {
+                        chainClause = connector + lowercaseLeadingVerb(cleanNext)
+                    }
+                }
+            }
+        }
+
+        switch phase {
+        case .highway1km:
+            return "En 1 kilómetro, \(leadText)."
+        case .advance:
+            return "En \(VoiceAlertService.formatSpokenDistance(distanceMeters)), \(leadText)."
+        case .close:
+            return "En \(VoiceAlertService.formatSpokenDistance(distanceMeters)), \(leadText)\(chainClause)."
+        case .now:
+            return "Ahora, \(leadText)\(chainClause)."
+        }
     }
 
     func startFollowingGPXTrack(_ track: ImportedTrackDTO) {
@@ -680,22 +795,52 @@ final class NavigationEngine: NSObject, ObservableObject, MKLocalSearchCompleter
         let avgSpeedMps = max(8.0, route.distance / max(1.0, route.expectedTravelTime))
         remainingTimeSeconds = (currentLegRemaining / avgSpeedMps) + extraTime
 
-        // Voice turn prompts at 500m, 150m, and speed-adaptive "Ahora"
+        // Speed-adaptive voice turn prompts (1km highway, 500m highway / 300m city, 150m close, immediate "Ahora")
         let promptKey = isOnFinalStep ? -1 : activeStepIndex
         var spoken = announcedStepThresholds[promptKey] ?? []
-        let nowThreshold = max(45.0, min(90.0, (location.speed > 2 ? location.speed : 12.0) * 3.5))
-        if distanceToNextTurnMeters <= 550 && distanceToNextTurnMeters >= 380 && !spoken.contains(500) {
-            spoken.insert(500)
-            announcedStepThresholds[promptKey] = spoken
-            voiceService?.speak("En 500 metros, \(currentInstruction)")
-        } else if distanceToNextTurnMeters <= 175 && distanceToNextTurnMeters >= 65 && !spoken.contains(150) {
-            spoken.insert(150)
-            announcedStepThresholds[promptKey] = spoken
-            voiceService?.speak("En 150 metros, \(currentInstruction)")
-        } else if distanceToNextTurnMeters <= nowThreshold && currentManeuver != .straight && !spoken.contains(50) {
-            spoken.insert(50)
-            announcedStepThresholds[promptKey] = spoken
-            voiceService?.speak("Ahora, \(currentInstruction)")
+        let speedMps = location.speed > 2 ? location.speed : 12.0
+        let speedKmh = speedMps * 3.6
+        let nextStep = (activeStepIndex + 1 < allSteps.count) ? allSteps[activeStepIndex + 1] : nil
+        let nextStepDist: Double? = (nextStep != nil) ? allSteps[activeStepIndex].distance : nil
+        let nowThreshold = max(35.0, min(85.0, speedMps * 3.2))
+
+        func triggerTurnPrompt(
+            _ phase: NavigationEngine.TurnPromptPhase,
+            code: Int,
+            force: Bool = false,
+            minCooldown: TimeInterval = 3.0,
+            priority: SpeechPriority = .normal
+        ) {
+            guard !spoken.contains(code) else { return }
+            guard let prompt = Self.buildSpokenTurnPrompt(
+                phase: phase,
+                distanceMeters: distanceToNextTurnMeters,
+                instruction: currentInstruction,
+                maneuver: currentManeuver,
+                nextInstruction: nextStep?.instructions,
+                nextStepDistanceMeters: nextStepDist
+            ) else {
+                spoken.insert(code)
+                announcedStepThresholds[promptKey] = spoken
+                return
+            }
+            guard let vs = voiceService else { return }
+            if !vs.isVoiceEnabled || vs.speak(prompt, force: force, minCooldown: minCooldown, priority: priority) {
+                spoken.insert(code)
+                announcedStepThresholds[promptKey] = spoken
+            }
+        }
+
+        if speedKmh >= 70.0 && distanceToNextTurnMeters >= 850 && distanceToNextTurnMeters <= 1150 {
+            triggerTurnPrompt(.highway1km, code: 1000, minCooldown: 3.5, priority: .normal)
+        } else if speedKmh >= 65.0 && distanceToNextTurnMeters >= 420 && distanceToNextTurnMeters <= 560 {
+            triggerTurnPrompt(.advance, code: 500, minCooldown: 3.0, priority: .normal)
+        } else if speedKmh < 65.0 && distanceToNextTurnMeters >= 260 && distanceToNextTurnMeters <= 350 {
+            triggerTurnPrompt(.advance, code: 300, minCooldown: 3.0, priority: .normal)
+        } else if distanceToNextTurnMeters >= 85 && distanceToNextTurnMeters <= 180 {
+            triggerTurnPrompt(.close, code: 150, minCooldown: 2.0, priority: .normal)
+        } else if distanceToNextTurnMeters <= nowThreshold {
+            triggerTurnPrompt(.now, code: 50, force: true, minCooldown: 1.5, priority: .high)
         }
 
         // Off-route detection using cached polyline with cooldown and cancellation token

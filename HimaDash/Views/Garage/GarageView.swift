@@ -68,6 +68,61 @@ struct GarageView: View {
                                 statMini(value: "\(Int(fuelSummary.estimatedRangeKm.rounded())) km", label: "Autonomía 17L")
                                 statMini(value: fuelSummary.costPerKm > 0 ? String(format: "$%.1f/km", fuelSummary.costPerKm) : "--", label: "Costo")
                             }
+
+                            let tankStatus = GarageStats.remainingTankStatus(
+                                currentOdometerKm: appState.liveOdometerKm,
+                                entries: fuelLogs
+                            )
+                            VStack(alignment: .leading, spacing: 6) {
+                                HStack(spacing: 6) {
+                                    Image(systemName: "fuelpump.fill")
+                                        .font(.caption.bold())
+                                        .foregroundStyle(
+                                            !tankStatus.hasFuelBaseline ? HimaTheme.textSecondary :
+                                                (tankStatus.estimatedRemainingKm <= 60 ? HimaTheme.alertRed :
+                                                    (tankStatus.estimatedRemainingKm <= 110 ? HimaTheme.amber : HimaTheme.safeGreen))
+                                        )
+                                    Text("AUTONOMÍA RESTANTE (TANQUE 17 L)")
+                                        .font(.system(size: 10, weight: .black))
+                                        .foregroundStyle(HimaTheme.textSecondary)
+                                    Spacer()
+                                    if tankStatus.hasFuelBaseline {
+                                        Text("~\(Int(tankStatus.estimatedRemainingKm.rounded())) km")
+                                            .font(.caption.bold())
+                                            .foregroundStyle(
+                                                tankStatus.estimatedRemainingKm <= 60 ? HimaTheme.alertRed :
+                                                    (tankStatus.estimatedRemainingKm <= 110 ? HimaTheme.amber : HimaTheme.safeGreen)
+                                            )
+                                    }
+                                }
+
+                                if tankStatus.hasFuelBaseline {
+                                    let fraction = max(0.0, min(1.0, tankStatus.estimatedRemainingLiters / GarageStats.himalayan450TankLiters))
+                                    let barColor: Color = tankStatus.estimatedRemainingKm <= 60
+                                        ? HimaTheme.alertRed
+                                        : (tankStatus.estimatedRemainingKm <= 110 ? HimaTheme.amber : HimaTheme.safeGreen)
+                                    GeometryReader { geo in
+                                        ZStack(alignment: .leading) {
+                                            Capsule().fill(HimaTheme.bgPrimary.opacity(0.75))
+                                            Capsule()
+                                                .fill(barColor)
+                                                .frame(width: max(6, geo.size.width * fraction))
+                                        }
+                                    }
+                                    .frame(height: 8)
+
+                                    Text("~\(Int(tankStatus.estimatedRemainingKm.rounded())) km restantes (~\(String(format: "%.1f", tankStatus.estimatedRemainingLiters)) L)")
+                                        .font(.caption2)
+                                        .foregroundStyle(HimaTheme.textSecondary)
+                                } else {
+                                    Text("Registrá una carga con 'Tanque lleno' para activar la alerta de autonomía en ruta.")
+                                        .font(.caption2)
+                                        .foregroundStyle(HimaTheme.textSecondary)
+                                }
+                            }
+                            .padding(10)
+                            .background(HimaTheme.bgElevated)
+                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                         }
                         .padding(.vertical, 6)
                         .listRowBackground(HimaTheme.bgCard)
