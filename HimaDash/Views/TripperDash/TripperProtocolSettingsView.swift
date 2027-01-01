@@ -24,6 +24,7 @@ private struct TripperProtocolSettingsContentView: View {
     @State private var targetFPS: Double = 4
     @State private var bitrateKbps: Double = 250
     @State private var resolutionPreset: DashResolutionPreset = .k1g526x300
+    @State private var dashMapStyle: DashMapStyle = .waze3D
     @State private var skipRSA = false
     @State private var autoConnect = false
     @State private var keepAwake = true
@@ -145,6 +146,11 @@ private struct TripperProtocolSettingsContentView: View {
                             Text(preset.displayName).tag(preset)
                         }
                     }
+                    Picker("Estilo de mapa TFT", selection: $dashMapStyle) {
+                        ForEach(DashMapStyle.allCases) { style in
+                            Text(style.displayName).tag(style)
+                        }
+                    }
 
                     HStack(spacing: 8) {
                         presetChip(title: "RE 4 FPS", fps: 4, bitrate: 250)
@@ -238,6 +244,7 @@ private struct TripperProtocolSettingsContentView: View {
                         cfg.targetFPS = Int(targetFPS)
                         cfg.bitrateKbps = Int(bitrateKbps)
                         cfg.resolutionPreset = resolutionPreset
+                        cfg.dashMapStyle = dashMapStyle
                         cfg.skipRSAHandshake = skipRSA
                         cfg.autoConnect = autoConnect
                         cfg.keepScreenAwake = keepAwake
@@ -264,6 +271,7 @@ private struct TripperProtocolSettingsContentView: View {
                 targetFPS = Double(cfg.targetFPS)
                 bitrateKbps = Double(cfg.bitrateKbps)
                 resolutionPreset = cfg.resolutionPreset
+                dashMapStyle = cfg.dashMapStyle
                 skipRSA = cfg.skipRSAHandshake
                 autoConnect = cfg.autoConnect
                 keepAwake = cfg.keepScreenAwake

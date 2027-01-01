@@ -76,24 +76,6 @@ private struct TripperDashContentView: View {
                                             .frame(width: 284, height: 154)
                                             .background(Color.black)
                                         }
-
-                                        // Upper-semicircle speed rim arc ONLY when a radar alert is nearby
-                                        if let alert = appState.radarEngine.activeAlert {
-                                            let isOver = alert.isOverspeeding
-                                            Circle()
-                                                .stroke(
-                                                    isOver ? HimaTheme.alertRed : HimaTheme.safeGreen,
-                                                    lineWidth: isOver ? 7 : 4.5
-                                                )
-                                                .frame(width: 280, height: 280)
-                                                .shadow(
-                                                    color: (isOver ? HimaTheme.alertRed : HimaTheme.safeGreen).opacity(0.8),
-                                                    radius: isOver ? 6 : 3
-                                                )
-                                                .frame(width: 284, height: 154, alignment: .top)
-                                                .clipped()
-                                                .allowsHitTesting(false)
-                                        }
                                     }
                                     .frame(width: 284, height: 154)
 
@@ -124,6 +106,30 @@ private struct TripperDashContentView: View {
                                         .frame(height: 34)
                                         .background(active ? HimaTheme.amber : HimaTheme.bgElevated)
                                         .clipShape(Capsule())
+                                    }
+                                }
+                            }
+
+                            // Compact 3D / 2D Map Style Segmented Pills
+                            if mgr.displayMode == .map3D {
+                                HStack(spacing: 6) {
+                                    ForEach(DashMapStyle.allCases) { style in
+                                        let active = mgr.config.dashMapStyle == style
+                                        Button {
+                                            mgr.setDashMapStyle(style)
+                                        } label: {
+                                            Text(style.shortName)
+                                                .font(.caption2.bold())
+                                                .foregroundStyle(active ? .black : HimaTheme.textSecondary)
+                                                .padding(.horizontal, 12)
+                                                .frame(height: 28)
+                                                .background(active ? HimaTheme.routeCyan : HimaTheme.bgCard)
+                                                .clipShape(Capsule())
+                                                .overlay(
+                                                    Capsule()
+                                                        .stroke(active ? HimaTheme.routeCyan : HimaTheme.borderSubtle, lineWidth: 1)
+                                                )
+                                        }
                                     }
                                 }
                             }

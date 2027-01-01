@@ -702,6 +702,14 @@ final class TripperDashManager: ObservableObject {
         }
     }
 
+    func setDashMapStyle(_ style: DashMapStyle) {
+        guard config.dashMapStyle != style else { return }
+        config.dashMapStyle = style
+        config.save()
+        onConfigUpdated?()
+        tickFrame()
+    }
+
     private func tickFrame() {
         guard !isTickingFrame else { return }
         let shouldEncode = (connectionState == .projecting && encoder != nil)
@@ -714,18 +722,17 @@ final class TripperDashManager: ObservableObject {
         state.displayMode = displayMode
         state.mapZoomSpanLevel = mapZoomSpanLevel
         state.suppressLocalTurnCard = !config.hideNativeManeuverBubble
+        state.dashMapStyle = config.dashMapStyle
 
         let mapSnap: UIImage?
         let usingLiveSnapshot: Bool
         if displayMode == .map3D {
-            if isAppInBackground || UIApplication.shared.applicationState != .active {
-                mapSnap = renderCPUTileMap(state: state)
-                usingLiveSnapshot = false
-            } else if let live = mapSnapshotProvider?() {
+            let isForegroundActive = !isAppInBackground && UIApplication.shared.applicationState == .active
+            if config.dashMapStyle == .appleMaps3D, isForegroundActive, let live = mapSnapshotProvider?() {
                 mapSnap = live
                 usingLiveSnapshot = true
             } else {
-                mapSnap = renderCPUTileMap(state: state)
+                mapSnap = renderCPUTileMap(state: state, perspective3D: config.dashMapStyle != .classic2D)
                 usingLiveSnapshot = false
             }
         } else {
@@ -746,7 +753,7 @@ final class TripperDashManager: ObservableObject {
         }
     }
 
-    private func renderCPUTileMap(state: NavigationDisplayState) -> UIImage {
+    private func renderCPUTileMap(state: NavigationDisplayState, perspective3D: Bool) -> UIImage {
         let zoom: Int
         switch mapZoomSpanLevel {
         case 0: zoom = 16
@@ -759,7 +766,12 @@ final class TripperDashManager: ObservableObject {
             size: config.resolutionPreset.pixelSize,
             center: coord,
             courseDegrees: state.courseDegrees,
-            zoom: zoom
+            zoom: zoom,
+            perspective3D: perspective3D,
+            isDaySunMode: state.isDaySunMode,
+            speedKmh: state.speedKmh,
+            isOverspeeding: state.isOverspeeding,
+            animationPhase: Date().timeIntervalSince1970
         )
     }
 

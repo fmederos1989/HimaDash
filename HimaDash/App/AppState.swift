@@ -218,6 +218,10 @@ final class AppState: ObservableObject {
                 self.locationEngine.alignHeadingToRouteIfStationary(self.navigationEngine.activeRouteCoordinates)
             }
         }.store(in: &cancellables)
+        navigationEngine.$routeGeneration.dropFirst().sink { [weak self] _ in
+            guard let self else { return }
+            self.tripperManager.tileMapRenderer.activeRouteCoordinates = self.navigationEngine.activeRouteCoordinates
+        }.store(in: &cancellables)
         recorder.$isRecording.dropFirst().sink { [weak self] _ in
             self?.syncBackgroundLocationTracking()
             self?.syncRideTelemetryNeed()
@@ -296,7 +300,9 @@ final class AppState: ObservableObject {
                 activeRadarAlert: self.radarEngine.activeAlert,
                 nearestRadarDistanceMeters: self.radarEngine.nearestRadarDistanceMeters,
                 displayMode: self.tripperManager.displayMode,
-                mapZoomSpanLevel: self.tripperManager.mapZoomSpanLevel
+                mapZoomSpanLevel: self.tripperManager.mapZoomSpanLevel,
+                isDaySunMode: self.isDaySunModeActive,
+                dashMapStyle: self.tripperManager.config.dashMapStyle
             )
         }
 
@@ -372,7 +378,9 @@ final class AppState: ObservableObject {
         isPreparingOffline = true
         offlinePrepStatus = "Descargando mapas y radares…"
         Task {
-            let tiles = await tripperManager.tileMapRenderer.prefetchTiles(along: coords, zoom: 14)
+            let tiles15 = await tripperManager.tileMapRenderer.prefetchTiles(along: coords, zoom: 15)
+            let tiles14 = await tripperManager.tileMapRenderer.prefetchTiles(along: coords, zoom: 14)
+            let tiles = tiles15 + tiles14
             roadSpeedService.prefetch(around: coords)
             if let mid = coords.dropFirst(coords.count / 2).first {
                 if let osmRadars = try? await overpassService.fetchSpeedCameras(around: mid, halfSpanDegrees: 0.45) {

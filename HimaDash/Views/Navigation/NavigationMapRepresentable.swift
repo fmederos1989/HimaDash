@@ -31,23 +31,58 @@ final class RiderAnnotation: NSObject, MKAnnotation {
 }
 
 private final class RiderArrowAnnotationView: MKAnnotationView {
+    private static let viewSize: CGFloat = 46
+
     private static let arrowImage: UIImage = {
-        let size = CGSize(width: 38, height: 38)
+        let size = CGSize(width: viewSize, height: viewSize)
         return UIGraphicsImageRenderer(size: size).image { rctx in
             let ctx = rctx.cgContext
-            ctx.setFillColor(UIColor.black.withAlphaComponent(0.80).cgColor)
-            ctx.fillEllipse(in: CGRect(x: 2, y: 2, width: 34, height: 34))
+            let center = CGPoint(x: size.width * 0.5, y: size.height * 0.5)
+
+            // Grounded soft shadow halo
+            ctx.saveGState()
+            ctx.setShadow(offset: CGSize(width: 0, height: 2), blur: 5, color: UIColor.black.withAlphaComponent(0.65).cgColor)
+            ctx.setFillColor(UIColor(red: 11/255, green: 18/255, blue: 30/255, alpha: 0.88).cgColor)
+            ctx.fillEllipse(in: CGRect(x: 3, y: 3, width: 40, height: 40))
+            ctx.restoreGState()
+
+            // Crisp amber outer ring
             ctx.setStrokeColor(HimaTheme.uiAmber.cgColor)
             ctx.setLineWidth(2.6)
-            ctx.strokeEllipse(in: CGRect(x: 2, y: 2, width: 34, height: 34))
-            // Bold golden chevron pointing strictly UP (0° north)
-            ctx.setFillColor(HimaTheme.uiAmber.cgColor)
-            ctx.move(to: CGPoint(x: 19, y: 7))
-            ctx.addLine(to: CGPoint(x: 28, y: 29))
-            ctx.addLine(to: CGPoint(x: 19, y: 23))
-            ctx.addLine(to: CGPoint(x: 10, y: 29))
+            ctx.strokeEllipse(in: CGRect(x: 4, y: 4, width: 38, height: 38))
+
+            // Dual-faceted 3D beveled gold/amber dart pointing strictly UP (0° north)
+            let tip = CGPoint(x: center.x, y: 8.5)
+            let rightWing = CGPoint(x: 33.5, y: 33.5)
+            let notch = CGPoint(x: center.x, y: 26.5)
+            let leftWing = CGPoint(x: 12.5, y: 33.5)
+
+            // Left lit facet (#FFE082)
+            ctx.move(to: tip)
+            ctx.addLine(to: notch)
+            ctx.addLine(to: leftWing)
             ctx.closePath()
+            ctx.setFillColor(UIColor(red: 255/255, green: 224/255, blue: 130/255, alpha: 1.0).cgColor)
             ctx.fillPath()
+
+            // Right shaded facet (#D98A1A)
+            ctx.move(to: tip)
+            ctx.addLine(to: rightWing)
+            ctx.addLine(to: notch)
+            ctx.closePath()
+            ctx.setFillColor(UIColor(red: 217/255, green: 138/255, blue: 26/255, alpha: 1.0).cgColor)
+            ctx.fillPath()
+
+            // Crisp white specular outline
+            ctx.move(to: tip)
+            ctx.addLine(to: rightWing)
+            ctx.addLine(to: notch)
+            ctx.addLine(to: leftWing)
+            ctx.closePath()
+            ctx.setStrokeColor(UIColor.white.withAlphaComponent(0.95).cgColor)
+            ctx.setLineWidth(1.5)
+            ctx.setLineJoin(.round)
+            ctx.strokePath()
         }
     }()
 
@@ -55,8 +90,9 @@ private final class RiderArrowAnnotationView: MKAnnotationView {
 
     override init(annotation: MKAnnotation?, reuseIdentifier: String?) {
         super.init(annotation: annotation, reuseIdentifier: reuseIdentifier)
-        frame = CGRect(x: 0, y: 0, width: 38, height: 38)
-        arrowImageView.bounds = CGRect(x: 0, y: 0, width: 38, height: 38)
+        let s = Self.viewSize
+        frame = CGRect(x: 0, y: 0, width: s, height: s)
+        arrowImageView.bounds = CGRect(x: 0, y: 0, width: s, height: s)
         arrowImageView.center = CGPoint(x: bounds.midX, y: bounds.midY)
         arrowImageView.contentMode = .scaleAspectFit
         addSubview(arrowImageView)
@@ -68,7 +104,8 @@ private final class RiderArrowAnnotationView: MKAnnotationView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        arrowImageView.bounds = CGRect(x: 0, y: 0, width: 38, height: 38)
+        let s = Self.viewSize
+        arrowImageView.bounds = CGRect(x: 0, y: 0, width: s, height: s)
         arrowImageView.center = CGPoint(x: bounds.midX, y: bounds.midY)
     }
 
@@ -118,6 +155,47 @@ final class NavPolyline: MKPolyline {
     }
 }
 
+private final class HimaRoutePolylineRenderer: MKPolylineRenderer {
+    var isDaySunMode: Bool = false
+
+    override func draw(_ mapRect: MKMapRect, zoomScale: MKZoomScale, in context: CGContext) {
+        if path == nil {
+            createPath()
+        }
+        guard let cgPath = path else { return }
+
+        let baseWidth = max(1.0 / zoomScale, lineWidth / zoomScale)
+        let outerGlow = isDaySunMode
+            ? UIColor(red: 30/255, green: 136/255, blue: 255/255, alpha: 0.28)
+            : HimaTheme.uiRouteCyan.withAlphaComponent(0.28)
+        let casing = isDaySunMode
+            ? UIColor(red: 10/255, green: 28/255, blue: 72/255, alpha: 0.90)
+            : UIColor(red: 8/255, green: 24/255, blue: 42/255, alpha: 0.92)
+        let core = isDaySunMode
+            ? UIColor(red: 0/255, green: 85/255, blue: 220/255, alpha: 1.0)
+            : HimaTheme.uiRouteCyan
+        let highlight = UIColor.white.withAlphaComponent(isDaySunMode ? 0.55 : 0.65)
+
+        context.saveGState()
+        context.setLineCap(.round)
+        context.setLineJoin(.round)
+
+        let passes: [(UIColor, CGFloat)] = [
+            (outerGlow, baseWidth * 2.25),
+            (casing, baseWidth * 1.42),
+            (core, baseWidth * 1.0),
+            (highlight, baseWidth * 0.26)
+        ]
+        for (color, width) in passes {
+            context.addPath(cgPath)
+            context.setStrokeColor(color.cgColor)
+            context.setLineWidth(width)
+            context.strokePath()
+        }
+        context.restoreGState()
+    }
+}
+
 struct NavigationMapRepresentable: UIViewRepresentable {
     let userLocation: CLLocation?
     let courseDegrees: Double
@@ -149,19 +227,38 @@ struct NavigationMapRepresentable: UIViewRepresentable {
         Coordinator(self)
     }
 
+    private func makeMapConfiguration(isDaySunMode: Bool, isNavigating: Bool) -> MKStandardMapConfiguration {
+        let config = MKStandardMapConfiguration(elevationStyle: .realistic)
+        config.emphasisStyle = .default
+        config.showsTraffic = true
+        if isNavigating {
+            config.pointOfInterestFilter = MKPointOfInterestFilter(including: [
+                .gasStation,
+                .parking,
+                .hospital,
+                .police,
+                .cafe,
+                .restroom,
+                .hotel
+            ])
+        } else {
+            config.pointOfInterestFilter = .includingAll
+        }
+        return config
+    }
+
     func makeUIView(context: Context) -> MKMapView {
         let map = MKMapView(frame: .zero)
         map.delegate = context.coordinator
         map.overrideUserInterfaceStyle = isDaySunMode ? .light : .dark
-        map.mapType = isDaySunMode ? .standard : .mutedStandard
+        map.preferredConfiguration = makeMapConfiguration(isDaySunMode: isDaySunMode, isNavigating: isNavigating)
+        context.coordinator.lastMapConfigKey = "\(isDaySunMode)-\(isNavigating)"
         map.showsUserLocation = false
         map.showsCompass = false
-        map.showsTraffic = true
         map.isScrollEnabled = true
         map.isZoomEnabled = true
         map.isRotateEnabled = true
         map.isPitchEnabled = true
-        map.pointOfInterestFilter = .includingAll
 
         let pan = UIPanGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleUserMapGesture(_:)))
         let pinch = UIPinchGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleUserMapGesture(_:)))
@@ -190,12 +287,13 @@ struct NavigationMapRepresentable: UIViewRepresentable {
         map.showsUserLocation = false
 
         let targetStyle: UIUserInterfaceStyle = isDaySunMode ? .light : .dark
-        let targetMapType: MKMapType = isDaySunMode ? .standard : .mutedStandard
         if map.overrideUserInterfaceStyle != targetStyle {
             map.overrideUserInterfaceStyle = targetStyle
         }
-        if map.mapType != targetMapType {
-            map.mapType = targetMapType
+        let configKey = "\(isDaySunMode)-\(isNavigating)"
+        if context.coordinator.lastMapConfigKey != configKey {
+            context.coordinator.lastMapConfigKey = configKey
+            map.preferredConfiguration = makeMapConfiguration(isDaySunMode: isDaySunMode, isNavigating: isNavigating)
         }
 
         // Always display the golden rider arrow aligned to travel heading relative to map camera
@@ -337,7 +435,7 @@ struct NavigationMapRepresentable: UIViewRepresentable {
             if coord.isFollowingUser, let loc = userLocation {
                 applyFollowCamera(on: map, center: loc.coordinate, heading: courseDegrees, pitched: isNavigating, useHeadingUp: useHeadingUp, coordinator: coord)
             } else if let cam = map.camera.copy() as? MKMapCamera {
-                cam.centerCoordinateDistance = zoomDistance(for: mapZoomSpanLevel)
+                cam.centerCoordinateDistance = zoomDistance(for: mapZoomSpanLevel, speedKmh: speedKmh)
                 map.setCamera(cam, animated: true)
             }
         } else if !isNavigating && !alternateOptions.isEmpty && coord.lastFittedOptionID != selectedOptionID {
@@ -358,9 +456,11 @@ struct NavigationMapRepresentable: UIViewRepresentable {
             let movedMeters = coord.lastCameraCenter.map { GeoMath.haversineDistance($0, loc.coordinate) } ?? .infinity
             let desiredCamHeading = useHeadingUp ? courseDegrees : 0
             let headingDiff = coord.lastCameraHeading.map { GeoMath.angularDifference(desiredCamHeading, $0) } ?? .infinity
+            let desiredDistance = zoomDistance(for: mapZoomSpanLevel, speedKmh: speedKmh)
+            let distanceDiff = coord.lastCameraDistance.map { abs($0 - desiredDistance) } ?? .infinity
             let navChanged = (coord.lastIsNavigating != isNavigating)
             let headingUpChanged = (coord.lastUseHeadingUp != useHeadingUp)
-            if movedMeters >= 2.0 || headingDiff >= 1.5 || navChanged || headingUpChanged {
+            if movedMeters >= 2.0 || headingDiff >= 1.5 || distanceDiff >= 35.0 || navChanged || headingUpChanged {
                 applyFollowCamera(on: map, center: loc.coordinate, heading: courseDegrees, pitched: isNavigating, useHeadingUp: useHeadingUp, coordinator: coord)
             }
         }
@@ -376,13 +476,18 @@ struct NavigationMapRepresentable: UIViewRepresentable {
         }
     }
 
-    private func zoomDistance(for level: Int) -> CLLocationDistance {
+    private func zoomDistance(for level: Int, speedKmh: Double) -> CLLocationDistance {
+        let clampedSpeed = max(35.0, min(110.0, speedKmh))
+        let t = (clampedSpeed - 35.0) / 75.0
+        let baseDistance = 300.0 + t * 380.0
+        let factor: Double
         switch level {
-        case 0: return 320
-        case 2: return 1400
-        case 3: return 2800
-        default: return 700
+        case 0: factor = 0.62
+        case 2: factor = 1.75
+        case 3: factor = 3.1
+        default: factor = 1.0
         }
+        return baseDistance * factor
     }
 
     private func applyFollowCamera(
@@ -393,14 +498,15 @@ struct NavigationMapRepresentable: UIViewRepresentable {
         useHeadingUp: Bool,
         coordinator: Coordinator
     ) {
-        let distance = zoomDistance(for: mapZoomSpanLevel)
+        let distance = zoomDistance(for: mapZoomSpanLevel, speedKmh: speedKmh)
         let target: CLLocationCoordinate2D
         let pitch: CGFloat
         let camHeading: CLLocationDirection
 
         if useHeadingUp {
-            target = GeoMath.offsetCoordinate(from: center, distanceMeters: distance * 0.14, bearingDegrees: heading)
-            pitch = pitched ? 50 : 32
+            let lookAheadFactor = pitched ? 0.32 : 0.24
+            target = GeoMath.offsetCoordinate(from: center, distanceMeters: distance * lookAheadFactor, bearingDegrees: heading)
+            pitch = pitched ? 64 : 52
             camHeading = heading
         } else {
             target = center
@@ -410,6 +516,7 @@ struct NavigationMapRepresentable: UIViewRepresentable {
 
         coordinator.lastCameraCenter = center
         coordinator.lastCameraHeading = camHeading
+        coordinator.lastCameraDistance = distance
         coordinator.lastUseHeadingUp = useHeadingUp
 
         let camera = MKMapCamera(
@@ -428,6 +535,7 @@ struct NavigationMapRepresentable: UIViewRepresentable {
     final class Coordinator: NSObject, MKMapViewDelegate, UIGestureRecognizerDelegate {
         var parent: NavigationMapRepresentable
         var riderPin: RiderAnnotation?
+        var lastMapConfigKey = ""
         var lastRouteOverlayKey = ""
         var lastWaypointSignature = ""
         var lastDroppedPinSignature = ""
@@ -441,6 +549,7 @@ struct NavigationMapRepresentable: UIViewRepresentable {
         var lastIsNavigating = false
         var lastCameraCenter: CLLocationCoordinate2D?
         var lastCameraHeading: Double? = nil
+        var lastCameraDistance: CLLocationDistance? = nil
         var lastUseHeadingUp: Bool? = nil
         private var snapshotTimer: Timer?
         private var currentCaptureFPS: Int = 0
@@ -555,7 +664,7 @@ struct NavigationMapRepresentable: UIViewRepresentable {
                     let riderPt = map.convert(loc.coordinate, toPointTo: map)
                     if map.bounds.contains(riderPt) {
                         let desiredX = riderPt.x - cropW * 0.5
-                        let desiredY = riderPt.y - cropH * 0.58
+                        let desiredY = riderPt.y - cropH * 0.72
                         cropOrigin = CGPoint(
                             x: max(0, min(map.bounds.width - cropW, desiredX)),
                             y: max(0, min(map.bounds.height - cropH, desiredY))
@@ -590,13 +699,20 @@ struct NavigationMapRepresentable: UIViewRepresentable {
             guard let poly = overlay as? NavPolyline else {
                 return MKOverlayRenderer(overlay: overlay)
             }
+            if poly.role == .primaryRoute {
+                let r = HimaRoutePolylineRenderer(polyline: poly)
+                r.isDaySunMode = parent.isDaySunMode
+                r.lineWidth = parent.isDaySunMode ? 9.5 : 8.5
+                r.lineCap = .round
+                r.lineJoin = .round
+                return r
+            }
             let r = MKPolylineRenderer(polyline: poly)
             r.lineCap = .round
             r.lineJoin = .round
             switch poly.role {
             case .primaryRoute:
-                r.strokeColor = parent.isDaySunMode ? UIColor(red: 0/255, green: 85/255, blue: 220/255, alpha: 1) : HimaTheme.uiRouteCyan
-                r.lineWidth = parent.isDaySunMode ? 8.5 : 7.5
+                break
             case .alternateRoute:
                 r.strokeColor = parent.isDaySunMode ? UIColor(white: 0.35, alpha: 0.72) : UIColor(white: 0.6, alpha: 0.65)
                 r.lineWidth = 5.0

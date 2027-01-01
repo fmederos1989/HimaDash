@@ -321,4 +321,6 @@ struct NavigationDisplayState: Sendable {
     var mapZoomSpanLevel: Int = 1 // 0 close, 1 medium, 2 wide, 3 extra-wide
     var suppressLocalTurnCard: Bool = false
     var mapSnapshotIncludesRider: Bool = false
+    var isDaySunMode: Bool = false
+    var dashMapStyle: DashMapStyle = .waze3D
 }

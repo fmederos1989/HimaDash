@@ -41,6 +41,30 @@ enum DashResolutionPreset: String, CaseIterable, Codable, Identifiable {
     }
 }
 
+enum DashMapStyle: String, CaseIterable, Codable, Identifiable, Sendable {
+    case waze3D
+    case appleMaps3D
+    case classic2D
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .waze3D: return "3D Moto (Waze)"
+        case .appleMaps3D: return "Apple Maps 3D"
+        case .classic2D: return "2D Clásico"
+        }
+    }
+
+    var shortName: String {
+        switch self {
+        case .waze3D: return "Waze 3D"
+        case .appleMaps3D: return "Apple 3D"
+        case .classic2D: return "2D"
+        }
+    }
+}
+
 struct TripperDashConfig: Codable, Equatable {
     var dashSSID: String = ""
     var dashIP: String = "192.168.1.1"
@@ -52,6 +76,7 @@ struct TripperDashConfig: Codable, Equatable {
     var targetFPS: Int = 4
     var bitrateKbps: Int = 250
     var resolutionPreset: DashResolutionPreset = .k1g526x300
+    var dashMapStyle: DashMapStyle = .waze3D
     var skipRSAHandshake: Bool = false
     var deviceHostname: String = "HimaDash"
     var autoConnect: Bool = false
@@ -76,6 +101,7 @@ struct TripperDashConfig: Codable, Equatable {
         targetFPS = try c.decodeIfPresent(Int.self, forKey: .targetFPS) ?? 4
         bitrateKbps = try c.decodeIfPresent(Int.self, forKey: .bitrateKbps) ?? 250
         resolutionPreset = try c.decodeIfPresent(DashResolutionPreset.self, forKey: .resolutionPreset) ?? .k1g526x300
+        dashMapStyle = try c.decodeIfPresent(DashMapStyle.self, forKey: .dashMapStyle) ?? .waze3D
         skipRSAHandshake = try c.decodeIfPresent(Bool.self, forKey: .skipRSAHandshake) ?? false
         deviceHostname = try c.decodeIfPresent(String.self, forKey: .deviceHostname) ?? "HimaDash"
         autoConnect = try c.decodeIfPresent(Bool.self, forKey: .autoConnect) ?? false

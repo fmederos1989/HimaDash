@@ -60,6 +60,8 @@ final class TripperDashRenderer {
                     let isOver = alert.isOverspeeding
                     let rimColor: UIColor = isOver ? (pulsePhase ? HimaTheme.uiAlertRed : UIColor(hex: "#FF6B6B")) : HimaTheme.uiSafeGreen
                     let rimWidth: CGFloat = isOver ? 13 : 8
+                    ctx.saveGState()
+                    ctx.setShadow(offset: .zero, blur: isOver ? 8 : 4, color: rimColor.withAlphaComponent(0.75).cgColor)
                     ctx.setStrokeColor(rimColor.cgColor)
                     ctx.setLineWidth(rimWidth)
                     ctx.setLineCap(.round)
@@ -69,6 +71,7 @@ final class TripperDashRenderer {
                     let belowHorizon = asin(min(0.95, max(0, (rect.height - arcCenter.y) / arcRadius)))
                     ctx.addArc(center: arcCenter, radius: arcRadius, startAngle: .pi - belowHorizon, endAngle: belowHorizon, clockwise: false)
                     ctx.strokePath()
+                    ctx.restoreGState()
                 }
                 drawRadarOverride(ctx: ctx, rect: rect, center: center, radius: radius, displayMode: state.displayMode, alert: alert, pulse: pulsePhase)
             }
@@ -91,8 +94,10 @@ final class TripperDashRenderer {
     // MARK: - Mode 1: Map 3D / Moving Map
 
     private func drawMapMode(ctx: CGContext, rect: CGRect, center: CGPoint, radius: CGFloat, state: NavigationDisplayState, mapSnapshot: UIImage?) {
+        let pulsePhase = (Int(Date().timeIntervalSince1970 * 2.5) % 2) == 0
+
         if let snap = mapSnapshot {
-            // Aspect-fill draw
+            // Aspect-fill draw (zero muddy dark blanket so Waze 3D colors pop!)
             let scale = max(rect.width / snap.size.width, rect.height / snap.size.height)
             let drawSize = CGSize(width: snap.size.width * scale, height: snap.size.height * scale)
             let drawRect = CGRect(
@@ -103,67 +108,90 @@ final class TripperDashRenderer {
             )
             snap.draw(in: drawRect)
 
-            // Dark readability scrim top & bottom
-            ctx.setFillColor(UIColor.black.withAlphaComponent(0.28).cgColor)
-            ctx.fill(rect)
+            // Subtle edge-only circular bezel vignette (transparent from 0% to 76% radius)
+            drawEdgeVignette(ctx: ctx, rect: rect, center: center)
         } else {
-            // Stylized tactical grid placeholder when no map snapshot yet
-            drawTacticalGrid(ctx: ctx, rect: rect)
-            // Draw cyan route ribbon
-            ctx.setStrokeColor(HimaTheme.uiRouteCyan.withAlphaComponent(0.85).cgColor)
-            ctx.setLineWidth(10)
-            ctx.setLineCap(.round)
-            ctx.move(to: CGPoint(x: center.x - 10, y: rect.maxY - 20))
-            ctx.addCurve(
-                to: CGPoint(x: center.x + 12, y: rect.minY + 95),
-                control1: CGPoint(x: center.x + 48, y: center.y + 45),
-                control2: CGPoint(x: center.x - 52, y: center.y - 30)
-            )
-            ctx.strokePath()
+            // Upgraded 3D perspective tactical fallback grid when no map snapshot yet
+            draw3DPerspectiveFallbackGrid(ctx: ctx, rect: rect, center: center, isDaySunMode: state.isDaySunMode)
         }
 
-        // Rider navigation chevron (skip when live foreground MapKit snapshot already renders RiderAnnotation)
+        // 3D Grounded Rider Navigation Puck (exact match to Perspective3DProjection.riderY = 0.74 * H)
         if !state.mapSnapshotIncludesRider {
-            let riderY = rect.height * 0.58
-            drawRiderChevron(ctx: ctx, at: CGPoint(x: center.x, y: riderY), size: 22)
+            let riderY = rect.height * 0.74
+            drawRiderChevron(
+                ctx: ctx,
+                at: CGPoint(x: center.x, y: riderY),
+                size: 21,
+                isDaySunMode: state.isDaySunMode
+            )
         }
 
         let isSplitViewport = rect.width > rect.height
 
-        // Maneuver Banner: left-docked badge inside circular glass safe zone (keeps central road ahead wide open!)
+        // Maneuver Banner: left-docked frosted glass card inside circular dome safe zone
         if isSplitViewport {
             if !state.suppressLocalTurnCard {
                 if state.isNavigating {
-                    let badgeRect = CGRect(x: 42, y: 158, width: 154, height: 54)
-                    drawRoundedPanel(ctx: ctx, rect: badgeRect, fill: HimaTheme.uiBgCard.withAlphaComponent(0.84), stroke: HimaTheme.uiRouteCyan.withAlphaComponent(0.70), radius: 14)
+                    let badgeRect = CGRect(x: 34, y: 146, width: 152, height: 64)
+                    let fillCol = state.isDaySunMode
+                        ? UIColor(hex: "#101826").withAlphaComponent(0.90)
+                        : UIColor(hex: "#0B121E").withAlphaComponent(0.88)
+                    ctx.saveGState()
+                    ctx.setShadow(offset: CGSize(width: 0, height: 3), blur: 8, color: UIColor.black.withAlphaComponent(0.55).cgColor)
+                    drawRoundedPanel(ctx: ctx, rect: badgeRect, fill: fillCol, stroke: HimaTheme.uiRouteCyan.withAlphaComponent(0.65), radius: 16, lineWidth: 1.5)
+                    ctx.restoreGState()
+
+                    // Glowing amber vertical left accent bar
+                    let accentRect = CGRect(x: badgeRect.minX + 6, y: badgeRect.minY + 12, width: 4, height: badgeRect.height - 24)
+                    let accentPath = UIBezierPath(roundedRect: accentRect, cornerRadius: 2)
+                    ctx.setFillColor(HimaTheme.uiAmber.cgColor)
+                    ctx.addPath(accentPath.cgPath)
+                    ctx.fillPath()
 
                     if let icon = UIImage(systemName: state.maneuver.systemImage)?.withTintColor(HimaTheme.uiAmber, renderingMode: .alwaysOriginal) {
-                        icon.draw(in: CGRect(x: badgeRect.minX + 9, y: badgeRect.midY - 13, width: 26, height: 26))
+                        icon.draw(in: CGRect(x: badgeRect.minX + 15, y: badgeRect.midY - 14, width: 28, height: 28))
                     }
                     let distText = GeoMath.formatDistanceCompact(state.distanceToNextTurnMeters)
-                    drawText(distText, in: CGRect(x: badgeRect.minX + 41, y: badgeRect.minY + 9, width: badgeRect.width - 49, height: 20), font: .systemFont(ofSize: 17, weight: .black), color: .white, align: .left)
+                    drawText(distText, in: CGRect(x: badgeRect.minX + 48, y: badgeRect.minY + 11, width: badgeRect.width - 56, height: 24), font: .monospacedDigitSystemFont(ofSize: 20, weight: .black), color: .white, align: .left)
                     let rawSub = state.currentInstruction.isEmpty ? "Continuá" : state.currentInstruction
                     let subText = cleanTurnInstruction(rawSub)
-                    drawText(subText, in: CGRect(x: badgeRect.minX + 41, y: badgeRect.minY + 30, width: badgeRect.width - 49, height: 16), font: .systemFont(ofSize: 10.5, weight: .semibold), color: HimaTheme.uiRouteCyan, align: .left)
+                    drawText(subText, in: CGRect(x: badgeRect.minX + 48, y: badgeRect.minY + 37, width: badgeRect.width - 56, height: 18), font: .systemFont(ofSize: 11, weight: .semibold), color: HimaTheme.uiRouteCyan, align: .left)
                 } else {
-                    let pillRect = CGRect(x: 46, y: 170, width: 114, height: 30)
-                    drawRoundedPanel(ctx: ctx, rect: pillRect, fill: HimaTheme.uiBgCard.withAlphaComponent(0.80), stroke: HimaTheme.uiAmber.withAlphaComponent(0.55), radius: 12)
-                    drawText("\(GeoMath.cardinalDirection(for: state.courseDegrees)) \(Int(state.courseDegrees))°", in: pillRect.insetBy(dx: 8, dy: 6), font: .systemFont(ofSize: 13, weight: .bold), color: HimaTheme.uiAmber, align: .center)
+                    let pillRect = CGRect(x: 38, y: 168, width: 106, height: 32)
+                    let fillCol = state.isDaySunMode
+                        ? UIColor(hex: "#101826").withAlphaComponent(0.90)
+                        : UIColor(hex: "#0B121E").withAlphaComponent(0.86)
+                    drawRoundedPanel(ctx: ctx, rect: pillRect, fill: fillCol, stroke: HimaTheme.uiAmber.withAlphaComponent(0.60), radius: 16, lineWidth: 1.5)
+                    drawText("\(GeoMath.cardinalDirection(for: state.courseDegrees)) \(Int(state.courseDegrees.rounded()))°", in: pillRect.insetBy(dx: 8, dy: 7), font: .monospacedDigitSystemFont(ofSize: 13.5, weight: .black), color: HimaTheme.uiAmber, align: .center)
                 }
             }
 
-            // Compact right-docked street maxspeed sign inside circular bezel when no radar alert is active
+            // Right-docked street maxspeed sign when no radar alert is active
             if state.activeRadarAlert == nil, let limit = state.speedLimitKmh {
-                drawSpeedLimitSign(ctx: ctx, center: CGPoint(x: rect.maxX - 64, y: 192), radius: 21, limit: limit)
+                let signCenter = CGPoint(x: rect.maxX - 66, y: 178)
+                ctx.saveGState()
+                if state.isOverspeeding && pulsePhase {
+                    ctx.setShadow(offset: .zero, blur: 12, color: HimaTheme.uiAlertRed.withAlphaComponent(0.95).cgColor)
+                } else {
+                    ctx.setShadow(offset: CGSize(width: 0, height: 3), blur: 7, color: UIColor.black.withAlphaComponent(0.55).cgColor)
+                }
+                drawSpeedLimitSign(ctx: ctx, center: signCenter, radius: 24, limit: limit)
+                ctx.restoreGState()
             }
 
-            let stripW = min(rect.width * 0.58, 296)
-            let stripH: CGFloat = 30
-            let stripRect = CGRect(x: center.x - stripW * 0.5, y: rect.maxY - stripH - 6, width: stripW, height: stripH)
-            drawRoundedPanel(ctx: ctx, rect: stripRect, fill: HimaTheme.uiBgCard.withAlphaComponent(0.86), stroke: HimaTheme.uiAmber.withAlphaComponent(0.42), radius: 15)
-            let etaPart = state.isNavigating ? "\(GeoMath.formatETA(remainingSeconds: state.remainingTimeSeconds))  •  \(GeoMath.formatDistanceCompact(state.remainingDistanceMeters))" : "ALT \(Int(state.altitudeMeters)) m"
-            let radarPart = state.nearestRadarDistanceMeters.map { "  •  R \(GeoMath.formatDistanceCompact($0))" } ?? ""
-            drawText(etaPart + radarPart, in: stripRect.insetBy(dx: 10, dy: 6), font: .monospacedDigitSystemFont(ofSize: 12, weight: .bold), color: HimaTheme.uiRouteCyan, align: .center)
+            // Floating bottom glass strip cleanly below the rider puck (y = 267..295)
+            let stripW = min(rect.width * 0.54, 272)
+            let stripH: CGFloat = 28
+            let stripRect = CGRect(x: center.x - stripW * 0.5, y: rect.maxY - stripH - 5, width: stripW, height: stripH)
+            let stripFill = state.isDaySunMode
+                ? UIColor(hex: "#101826").withAlphaComponent(0.90)
+                : UIColor(hex: "#0B121E").withAlphaComponent(0.88)
+            ctx.saveGState()
+            ctx.setShadow(offset: CGSize(width: 0, height: 2), blur: 6, color: UIColor.black.withAlphaComponent(0.45).cgColor)
+            drawRoundedPanel(ctx: ctx, rect: stripRect, fill: stripFill, stroke: HimaTheme.uiAmber.withAlphaComponent(0.40), radius: 14, lineWidth: 1.4)
+            ctx.restoreGState()
+
+            drawAttributedSplitStrip(ctx: ctx, rect: stripRect, state: state)
             return
         }
 
@@ -551,20 +579,24 @@ final class TripperDashRenderer {
         }
 
         // Minimalist right-docked radar badge in 526x300 split-screen ONLY in Map mode
-        // (Giros, Brújula y Radar render integrated zero-overlap radar cards)
+        // (symmetric with left maneuver card at x=34, y=146, w=152, h=64)
         if rect.width > rect.height {
             guard displayMode == .map3D else { return }
-            let badgeW: CGFloat = 154
-            let badgeRect = CGRect(x: rect.maxX - badgeW - 42, y: 158, width: badgeW, height: 54)
-            drawRoundedPanel(ctx: ctx, rect: badgeRect, fill: ringColor.withAlphaComponent(0.94), stroke: .white.withAlphaComponent(0.9), radius: 16)
+            let badgeW: CGFloat = 152
+            let badgeRect = CGRect(x: rect.maxX - badgeW - 34, y: 146, width: badgeW, height: 64)
+            ctx.saveGState()
+            ctx.setShadow(offset: CGSize(width: 0, height: 3), blur: 8, color: ringColor.withAlphaComponent(0.55).cgColor)
+            drawRoundedPanel(ctx: ctx, rect: badgeRect, fill: ringColor.withAlphaComponent(0.95), stroke: .white.withAlphaComponent(0.92), radius: 16, lineWidth: 1.6)
+            ctx.restoreGState()
+
             if let limit = alert.speedLimitKmh {
-                drawSpeedLimitSign(ctx: ctx, center: CGPoint(x: badgeRect.maxX - 26, y: badgeRect.midY), radius: 18, limit: limit)
+                drawSpeedLimitSign(ctx: ctx, center: CGPoint(x: badgeRect.maxX - 27, y: badgeRect.midY), radius: 19, limit: limit)
             } else if let icon = UIImage(systemName: alert.kind.systemImage)?.withTintColor(.white, renderingMode: .alwaysOriginal) {
-                icon.draw(in: CGRect(x: badgeRect.maxX - 40, y: badgeRect.midY - 14, width: 28, height: 28))
+                icon.draw(in: CGRect(x: badgeRect.maxX - 42, y: badgeRect.midY - 15, width: 30, height: 30))
             }
             let shortTitle = alert.isOverspeeding ? "¡BAJÁ!" : alert.kind.shortLabel
-            drawText(shortTitle, in: CGRect(x: badgeRect.minX + 8, y: badgeRect.minY + 9, width: badgeRect.width - 60, height: 15), font: .systemFont(ofSize: 11, weight: .black), color: .white, align: .right)
-            drawText(GeoMath.formatDistanceCompact(alert.distanceMeters), in: CGRect(x: badgeRect.minX + 8, y: badgeRect.minY + 24, width: badgeRect.width - 60, height: 22), font: .monospacedDigitSystemFont(ofSize: 18, weight: .black), color: .white, align: .right)
+            drawText(shortTitle, in: CGRect(x: badgeRect.minX + 10, y: badgeRect.minY + 11, width: badgeRect.width - 62, height: 16), font: .systemFont(ofSize: 11.5, weight: .black), color: .white, align: .right)
+            drawText(GeoMath.formatDistanceCompact(alert.distanceMeters), in: CGRect(x: badgeRect.minX + 10, y: badgeRect.minY + 28, width: badgeRect.width - 62, height: 24), font: .monospacedDigitSystemFont(ofSize: 20, weight: .black), color: .white, align: .right)
             return
         }
 
@@ -589,6 +621,127 @@ final class TripperDashRenderer {
 
     // MARK: - Drawing Primitives
 
+    private func drawEdgeVignette(ctx: CGContext, rect: CGRect, center: CGPoint) {
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        let outerRadius = max(rect.width, rect.height) * 0.54
+        let colors = [
+            UIColor.clear.cgColor,
+            UIColor.clear.cgColor,
+            UIColor.black.withAlphaComponent(0.38).cgColor
+        ] as CFArray
+        let locations: [CGFloat] = [0.0, 0.76, 1.0]
+        guard let gradient = CGGradient(colorsSpace: colorSpace, colors: colors, locations: locations) else { return }
+        ctx.saveGState()
+        ctx.drawRadialGradient(
+            gradient,
+            startCenter: center,
+            startRadius: 0,
+            endCenter: center,
+            endRadius: outerRadius,
+            options: [.drawsAfterEndLocation]
+        )
+        ctx.restoreGState()
+    }
+
+    private func draw3DPerspectiveFallbackGrid(ctx: CGContext, rect: CGRect, center: CGPoint, isDaySunMode: Bool) {
+        let horizonY = rect.height * 0.16
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+
+        // Sky gradient
+        let skyColors: CFArray = isDaySunMode
+            ? [UIColor(hex: "#5FA8EC").cgColor, UIColor(hex: "#CBE4FA").cgColor] as CFArray
+            : [UIColor(hex: "#060B16").cgColor, UIColor(hex: "#132645").cgColor] as CFArray
+        if let skyGrad = CGGradient(colorsSpace: colorSpace, colors: skyColors, locations: [0.0, 1.0]) {
+            ctx.saveGState()
+            ctx.clip(to: CGRect(x: 0, y: 0, width: rect.width, height: horizonY))
+            ctx.drawLinearGradient(skyGrad, start: CGPoint(x: 0, y: 0), end: CGPoint(x: 0, y: horizonY), options: [])
+            ctx.restoreGState()
+        }
+
+        // Ground base
+        ctx.setFillColor((isDaySunMode ? UIColor(hex: "#EEF2F7") : UIColor(hex: "#111A27")).cgColor)
+        ctx.fill(CGRect(x: 0, y: horizonY, width: rect.width, height: rect.height - horizonY))
+
+        // Perspective converging grid lines toward vanishing point
+        let vanishPt = CGPoint(x: center.x, y: -rect.height * 0.085)
+        ctx.setStrokeColor((isDaySunMode ? UIColor(hex: "#CBD5E1").withAlphaComponent(0.65) : UIColor(hex: "#213652").withAlphaComponent(0.7)).cgColor)
+        ctx.setLineWidth(1.2)
+        for lane in stride(from: -5, through: 5, by: 1) {
+            let bottomX = center.x + CGFloat(lane) * (rect.width * 0.12)
+            let dx = bottomX - vanishPt.x
+            let dy = rect.maxY - vanishPt.y
+            let t = (horizonY - vanishPt.y) / max(1, dy)
+            ctx.move(to: CGPoint(x: vanishPt.x + dx * t, y: horizonY))
+            ctx.addLine(to: CGPoint(x: bottomX, y: rect.maxY))
+        }
+        for i in 1...8 {
+            let frac = pow(CGFloat(i) / 8.0, 1.8)
+            let y = horizonY + (rect.height - horizonY) * frac
+            ctx.move(to: CGPoint(x: 0, y: y))
+            ctx.addLine(to: CGPoint(x: rect.width, y: y))
+        }
+        ctx.strokePath()
+
+        // Glowing tapered route ribbon placeholder
+        let ribbon = UIBezierPath()
+        ribbon.move(to: CGPoint(x: center.x - 24, y: rect.maxY))
+        ribbon.addLine(to: CGPoint(x: center.x - 3, y: horizonY + 12))
+        ribbon.addLine(to: CGPoint(x: center.x + 3, y: horizonY + 12))
+        ribbon.addLine(to: CGPoint(x: center.x + 24, y: rect.maxY))
+        ribbon.close()
+
+        ctx.saveGState()
+        ctx.setFillColor((isDaySunMode ? UIColor(hex: "#2B6CFF") : UIColor(hex: "#00DCFF")).withAlphaComponent(0.26).cgColor)
+        ctx.addPath(ribbon.cgPath)
+        ctx.fillPath()
+        ctx.restoreGState()
+
+        let inner = UIBezierPath()
+        inner.move(to: CGPoint(x: center.x - 14, y: rect.maxY))
+        inner.addLine(to: CGPoint(x: center.x - 1.8, y: horizonY + 14))
+        inner.addLine(to: CGPoint(x: center.x + 1.8, y: horizonY + 14))
+        inner.addLine(to: CGPoint(x: center.x + 14, y: rect.maxY))
+        inner.close()
+        ctx.setFillColor((isDaySunMode ? UIColor(hex: "#2B6CFF") : UIColor(hex: "#00DCFF")).cgColor)
+        ctx.addPath(inner.cgPath)
+        ctx.fillPath()
+    }
+
+    private func drawAttributedSplitStrip(ctx: CGContext, rect: CGRect, state: NavigationDisplayState) {
+        let font = UIFont.monospacedDigitSystemFont(ofSize: 12, weight: .bold)
+        let result = NSMutableAttributedString()
+
+        if state.isNavigating {
+            let eta = GeoMath.formatETA(remainingSeconds: state.remainingTimeSeconds)
+            let dist = GeoMath.formatDistanceCompact(state.remainingDistanceMeters)
+            result.append(NSAttributedString(string: eta, attributes: [.font: font, .foregroundColor: HimaTheme.uiSafeGreen]))
+            result.append(NSAttributedString(string: "  •  ", attributes: [.font: font, .foregroundColor: UIColor.white.withAlphaComponent(0.45)]))
+            result.append(NSAttributedString(string: dist, attributes: [.font: font, .foregroundColor: UIColor.white]))
+        } else {
+            let alt = "ALT \(Int(state.altitudeMeters.rounded())) m"
+            result.append(NSAttributedString(string: alt, attributes: [.font: font, .foregroundColor: UIColor.white]))
+        }
+
+        if let radarDist = state.nearestRadarDistanceMeters {
+            result.append(NSAttributedString(string: "  •  ", attributes: [.font: font, .foregroundColor: UIColor.white.withAlphaComponent(0.45)]))
+            result.append(NSAttributedString(string: "R \(GeoMath.formatDistanceCompact(radarDist))", attributes: [.font: font, .foregroundColor: HimaTheme.uiAmber]))
+        }
+
+        let para = NSMutableParagraphStyle()
+        para.alignment = .center
+        para.lineBreakMode = .byTruncatingTail
+        result.addAttribute(.paragraphStyle, value: para, range: NSRange(location: 0, length: result.length))
+
+        let size = result.size()
+        let textRect = CGRect(
+            x: rect.minX + 8,
+            y: rect.midY - size.height * 0.5,
+            width: rect.width - 16,
+            height: size.height
+        )
+        result.draw(in: textRect)
+    }
+
     private func drawTacticalGrid(ctx: CGContext, rect: CGRect) {
         ctx.setFillColor(UIColor(hex: "#0A0E14").cgColor)
         ctx.fill(rect)
@@ -606,19 +759,104 @@ final class TripperDashRenderer {
         ctx.strokePath()
     }
 
-    private func drawRiderChevron(ctx: CGContext, at point: CGPoint, size: CGFloat) {
+    private func drawRiderChevron(ctx: CGContext, at point: CGPoint, size: CGFloat, isDaySunMode: Bool = false) {
         ctx.saveGState()
         ctx.translateBy(x: point.x, y: point.y)
-        ctx.setFillColor(UIColor.black.withAlphaComponent(0.55).cgColor)
-        ctx.fillEllipse(in: CGRect(x: -size * 0.9, y: -size * 0.9, width: size * 1.8, height: size * 1.8))
 
-        ctx.setFillColor(HimaTheme.uiAmber.cgColor)
-        ctx.move(to: CGPoint(x: 0, y: -size * 0.95))
-        ctx.addLine(to: CGPoint(x: size * 0.72, y: size * 0.75))
-        ctx.addLine(to: CGPoint(x: 0, y: size * 0.35))
-        ctx.addLine(to: CGPoint(x: -size * 0.72, y: size * 0.75))
+        // Subtle forward headlight / radar vision cone in Night mode
+        if !isDaySunMode {
+            let coneHeight: CGFloat = 65
+            let coneHalfW: CGFloat = 42
+            let conePath = UIBezierPath()
+            conePath.move(to: CGPoint(x: 0, y: -size * 0.55))
+            conePath.addLine(to: CGPoint(x: -coneHalfW, y: -coneHeight))
+            conePath.addLine(to: CGPoint(x: coneHalfW, y: -coneHeight))
+            conePath.close()
+
+            ctx.saveGState()
+            ctx.addPath(conePath.cgPath)
+            ctx.clip()
+            let cs = CGColorSpaceCreateDeviceRGB()
+            let coneColors = [
+                HimaTheme.uiRouteCyan.withAlphaComponent(0.18).cgColor,
+                HimaTheme.uiAmber.withAlphaComponent(0.06).cgColor,
+                UIColor.clear.cgColor
+            ] as CFArray
+            if let grad = CGGradient(colorsSpace: cs, colors: coneColors, locations: [0.0, 0.45, 1.0]) {
+                ctx.drawLinearGradient(
+                    grad,
+                    start: CGPoint(x: 0, y: -size * 0.55),
+                    end: CGPoint(x: 0, y: -coneHeight),
+                    options: []
+                )
+            }
+            ctx.restoreGState()
+        }
+
+        // Soft radial ground shadow puck
+        let shadowR = size * 1.15
+        let cs = CGColorSpaceCreateDeviceRGB()
+        if let shadowGrad = CGGradient(
+            colorsSpace: cs,
+            colors: [
+                UIColor.black.withAlphaComponent(0.65).cgColor,
+                UIColor.black.withAlphaComponent(0.0).cgColor
+            ] as CFArray,
+            locations: [0.0, 1.0]
+        ) {
+            ctx.drawRadialGradient(
+                shadowGrad,
+                startCenter: CGPoint(x: 0, y: size * 0.12),
+                startRadius: 0,
+                endCenter: CGPoint(x: 0, y: size * 0.12),
+                endRadius: shadowR,
+                options: []
+            )
+        }
+
+        // Subtle glowing amber outer ring
+        let ringR = size * 1.12
+        ctx.setStrokeColor(HimaTheme.uiAmber.withAlphaComponent(0.55).cgColor)
+        ctx.setLineWidth(1.8)
+        ctx.strokeEllipse(in: CGRect(x: -ringR, y: -ringR * 0.62 + size * 0.14, width: ringR * 2, height: ringR * 1.24))
+
+        // Dual-faceted 3D beveled metallic motorcycle dart
+        let tip = CGPoint(x: 0, y: -size * 0.96)
+        let rightWing = CGPoint(x: size * 0.78, y: size * 0.68)
+        let tail = CGPoint(x: 0, y: size * 0.28)
+        let leftWing = CGPoint(x: -size * 0.78, y: size * 0.68)
+
+        ctx.saveGState()
+        ctx.setShadow(offset: CGSize(width: 0, height: 3), blur: 5, color: UIColor.black.withAlphaComponent(0.65).cgColor)
+
+        // Left facet (bright gold highlight #FFE082)
+        ctx.setFillColor(UIColor(hex: "#FFE082").cgColor)
+        ctx.move(to: tip)
+        ctx.addLine(to: leftWing)
+        ctx.addLine(to: tail)
         ctx.closePath()
         ctx.fillPath()
+        ctx.restoreGState()
+
+        // Right facet (rich metallic amber #D98A1A)
+        ctx.setFillColor(UIColor(hex: "#D98A1A").cgColor)
+        ctx.move(to: tip)
+        ctx.addLine(to: rightWing)
+        ctx.addLine(to: tail)
+        ctx.closePath()
+        ctx.fillPath()
+
+        // Crisp white specular border
+        ctx.setStrokeColor(UIColor.white.withAlphaComponent(0.95).cgColor)
+        ctx.setLineWidth(1.8)
+        ctx.setLineJoin(.round)
+        ctx.move(to: tip)
+        ctx.addLine(to: rightWing)
+        ctx.addLine(to: tail)
+        ctx.addLine(to: leftWing)
+        ctx.closePath()
+        ctx.strokePath()
+
         ctx.restoreGState()
     }
 
@@ -642,13 +880,13 @@ final class TripperDashRenderer {
         label.draw(in: textRect, withAttributes: [.font: font, .foregroundColor: UIColor.black])
     }
 
-    private func drawRoundedPanel(ctx: CGContext, rect: CGRect, fill: UIColor, stroke: UIColor, radius: CGFloat) {
+    private func drawRoundedPanel(ctx: CGContext, rect: CGRect, fill: UIColor, stroke: UIColor, radius: CGFloat, lineWidth: CGFloat = 2) {
         let path = UIBezierPath(roundedRect: rect, cornerRadius: radius)
         ctx.setFillColor(fill.cgColor)
         ctx.addPath(path.cgPath)
         ctx.fillPath()
         ctx.setStrokeColor(stroke.cgColor)
-        ctx.setLineWidth(2)
+        ctx.setLineWidth(lineWidth)
         ctx.addPath(path.cgPath)
         ctx.strokePath()
     }

@@ -78,7 +78,7 @@ struct NavigationTabView: View {
                 cameras: cameras,
                 liveTrail: appState.recorder.livePoints,
                 mapZoomSpanLevel: appState.tripperManager.mapZoomSpanLevel,
-                shouldCaptureSnapshots: appState.tripperManager.connectionState == .projecting || appState.tripperManager.isSimulatorPreviewActive,
+                shouldCaptureSnapshots: appState.tripperManager.config.dashMapStyle == .appleMaps3D && (appState.tripperManager.connectionState == .projecting || appState.tripperManager.isSimulatorPreviewActive),
                 captureFPS: appState.tripperManager.config.targetFPS,
                 captureSize: appState.tripperManager.config.resolutionPreset.pixelSize,
                 recenterToken: recenterToken,

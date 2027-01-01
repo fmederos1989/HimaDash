@@ -503,4 +503,145 @@ final class NewFeaturesTests: XCTestCase {
         ) * 180.0 / .pi
         XCTAssertEqual(tiltedDeg, 30.0, accuracy: 0.5)
     }
+
+    // MARK: - Waze 3D Perspective Motorcycle Map Tests
+
+    func testPerspective3DProjectionRoundTripAndHorizonBounds() {
+        let proj = Perspective3DProjection(width: 526, height: 300)
+        XCTAssertEqual(proj.riderY, 300.0 * 0.74, accuracy: 0.01)
+        XCTAssertGreaterThan(proj.farClipV, 400.0)
+        XCTAssertLessThan(proj.nearClipV, 0.0)
+
+        let samples: [(Double, Double)] = [
+            (263.0, 222.0),
+            (120.0, 120.0),
+            (420.0, 250.0),
+            (50.0, 65.0)
+        ]
+        for (sx, sy) in samples {
+            guard let world = proj.screenToWorld(x: sx, y: sy) else {
+                XCTFail("screenToWorld returned nil for (\(sx), \(sy))")
+                continue
+            }
+            guard let back = proj.worldToScreen(u: world.u, vAhead: world.vAhead) else {
+                XCTFail("worldToScreen returned nil for (\(world.u), \(world.vAhead))")
+                continue
+            }
+            XCTAssertEqual(back.x, sx, accuracy: 0.01)
+            XCTAssertEqual(back.y, sy, accuracy: 0.01)
+        }
+
+        let roundProj = Perspective3DProjection(width: 480, height: 480)
+        XCTAssertGreaterThan(roundProj.farClipV, 300.0)
+        if let w = roundProj.screenToWorld(x: 240, y: 240),
+           let b = roundProj.worldToScreen(u: w.u, vAhead: w.vAhead) {
+            XCTAssertEqual(b.x, 240.0, accuracy: 0.01)
+            XCTAssertEqual(b.y, 240.0, accuracy: 0.01)
+        } else {
+            XCTFail("Round 480x480 projection round-trip failed")
+        }
+    }
+
+    func testWazeTileColorStylerNightAndDayBounds() {
+        func luma(_ c: (r: UInt8, g: UInt8, b: UInt8)) -> Int {
+            (Int(c.r) * 299 + Int(c.g) * 587 + Int(c.b) * 114) / 1000
+        }
+
+        // Land (#F2EFE9)
+        let nightLand = BackgroundTileMapRenderer.transformTilePixel(r: 242, g: 239, b: 233, isDaySunMode: false)
+        let dayLand = BackgroundTileMapRenderer.transformTilePixel(r: 242, g: 239, b: 233, isDaySunMode: true)
+        XCTAssertLessThan(luma(nightLand), 45)
+        XCTAssertGreaterThan(luma(dayLand), 220)
+
+        // Water (#AAD3DF)
+        let nightWater = BackgroundTileMapRenderer.transformTilePixel(r: 170, g: 211, b: 223, isDaySunMode: false)
+        let dayWater = BackgroundTileMapRenderer.transformTilePixel(r: 170, g: 211, b: 223, isDaySunMode: true)
+        XCTAssertGreaterThan(nightWater.b, nightWater.r)
+        XCTAssertGreaterThan(dayWater.b, dayWater.r)
+
+        // Park (#C8FACC)
+        let nightPark = BackgroundTileMapRenderer.transformTilePixel(r: 200, g: 250, b: 204, isDaySunMode: false)
+        let dayPark = BackgroundTileMapRenderer.transformTilePixel(r: 200, g: 250, b: 204, isDaySunMode: true)
+        XCTAssertGreaterThanOrEqual(nightPark.g, nightPark.r)
+        XCTAssertGreaterThan(dayPark.g, dayPark.r)
+
+        // Dark street label (#303030) stays high-contrast in both themes
+        let nightLabel = BackgroundTileMapRenderer.transformTilePixel(r: 48, g: 48, b: 48, isDaySunMode: false)
+        let dayLabel = BackgroundTileMapRenderer.transformTilePixel(r: 48, g: 48, b: 48, isDaySunMode: true)
+        XCTAssertGreaterThan(luma(nightLabel), 180)
+        XCTAssertLessThan(luma(dayLabel), 50)
+    }
+
+    func testDashMapStyleConfigBackwardCompatibility() throws {
+        let legacyJSON = #"{"dashSSID":"RE_TEST_123","targetFPS":4,"bitrateKbps":250}"#.data(using: .utf8)!
+        let decodedLegacy = try JSONDecoder().decode(TripperDashConfig.self, from: legacyJSON)
+        XCTAssertEqual(decodedLegacy.dashMapStyle, .waze3D)
+
+        for style in DashMapStyle.allCases {
+            var cfg = TripperDashConfig()
+            cfg.dashMapStyle = style
+            let data = try JSONEncoder().encode(cfg)
+            let roundTripped = try JSONDecoder().decode(TripperDashConfig.self, from: data)
+            XCTAssertEqual(roundTripped.dashMapStyle, style)
+        }
+    }
+
+    func testTripperDash3DRendererProducesNonEmptyImage() {
+        let tileRenderer = BackgroundTileMapRenderer()
+        let start = CLLocationCoordinate2D(latitude: -34.8925, longitude: -56.1420)
+        let mid = CLLocationCoordinate2D(latitude: -34.8918, longitude: -56.1350)
+        let end = CLLocationCoordinate2D(latitude: -34.8908, longitude: -56.1260)
+        tileRenderer.activeRouteCoordinates = [start, mid, end]
+        tileRenderer.cameraMarkers = [(coord: mid, limit: 60, colorHex: "#FF3B30")]
+
+        let size = CGSize(width: 526, height: 300)
+        let mapImg = tileRenderer.renderMapFrame(
+            size: size,
+            center: start,
+            courseDegrees: 82,
+            zoom: 15,
+            perspective3D: true,
+            isDaySunMode: false,
+            speedKmh: 72,
+            isOverspeeding: true,
+            animationPhase: 0.4
+        )
+        XCTAssertEqual(mapImg.size.width, 526, accuracy: 0.5)
+        XCTAssertEqual(mapImg.size.height, 300, accuracy: 0.5)
+
+        var state = NavigationDisplayState()
+        state.isNavigating = true
+        state.destinationName = "Av. Italia"
+        state.currentInstruction = "Seguí por Av. Italia"
+        state.maneuver = .straight
+        state.distanceToNextTurnMeters = 450
+        state.remainingDistanceMeters = 3200
+        state.remainingTimeSeconds = 360
+        state.speedLimitKmh = 60
+        state.isOverspeeding = true
+        state.speedKmh = 72
+        state.courseDegrees = 82
+        state.latitude = start.latitude
+        state.longitude = start.longitude
+        state.dashMapStyle = .waze3D
+
+        let result = TripperDashRenderer().renderFrame(size: size, state: state, mapSnapshot: mapImg)
+        XCTAssertEqual(result.image.size.width, 526, accuracy: 0.5)
+        XCTAssertEqual(result.image.size.height, 300, accuracy: 0.5)
+        XCTAssertNotNil(result.pixelBuffer)
+
+        let dayMap = tileRenderer.renderMapFrame(
+            size: size,
+            center: start,
+            courseDegrees: 82,
+            zoom: 15,
+            perspective3D: false,
+            isDaySunMode: true,
+            speedKmh: 50,
+            isOverspeeding: false,
+            animationPhase: 0.8
+        )
+        XCTAssertEqual(dayMap.size.width, 526, accuracy: 0.5)
+        XCTAssertEqual(dayMap.size.height, 300, accuracy: 0.5)
+    }
 }
