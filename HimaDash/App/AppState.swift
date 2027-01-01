@@ -69,7 +69,7 @@ final class AppState: ObservableObject {
         if UserDefaults.standard.object(forKey: "com.himadash.motoOdometerKm") != nil {
             return max(0, UserDefaults.standard.double(forKey: "com.himadash.motoOdometerKm"))
         }
-        return 4218.0
+        return 0.0
     }() {
         didSet {
             UserDefaults.standard.set(motorcycleOdometerKm, forKey: "com.himadash.motoOdometerKm")
@@ -249,12 +249,16 @@ final class AppState: ObservableObject {
                 cameras: self.cachedCameras,
                 routeCoordinates: self.navigationEngine.activeRouteCoordinates
             )
+            let hasNearbyTollPoint = self.cachedCameras.contains {
+                $0.isEnabled && $0.kind == .tollBooth && GeoMath.haversineDistance($0.coordinate, location.coordinate) < 950
+            }
             self.tollMonitor.update(
                 location: location.coordinate,
                 courseDegrees: self.locationEngine.courseDegrees,
                 speedKmh: self.locationEngine.speedKmh,
                 routeCoordinates: self.navigationEngine.activeRouteCoordinates,
-                voiceService: self.voiceService
+                voiceService: self.voiceService,
+                suppressVoice: !self.radarEngine.config.enableAttentionPointAlerts || hasNearbyTollPoint
             )
             let wasArrived = self.navigationEngine.hasArrived
             self.navigationEngine.updateProgress(
@@ -353,18 +357,56 @@ final class AppState: ObservableObject {
         cachedCameras = (try? modelContext.fetch(descriptor)) ?? []
         tripperManager.tileMapRenderer.cameraMarkers = cachedCameras
             .filter { $0.isEnabled }
-            .map { (coord: $0.coordinate, limit: $0.speedLimitKmh, colorHex: $0.kind.colorHex) }
+            .map { (coord: $0.coordinate, limit: $0.speedLimitKmh, colorHex: $0.kind.colorHex, kind: $0.kind) }
     }
 
     private func seedDefaultGarageIfEmpty() {
         guard let modelContext else { return }
         let existing = (try? modelContext.fetch(FetchDescriptor<MaintenanceItem>())) ?? []
         if existing.isEmpty {
-            for item in MaintenanceItem.defaultHimalayan450Items(currentOdoKm: motorcycleOdometerKm) {
+            for item in MaintenanceItem.defaultHimalayan450Items(currentOdoKm: 0) {
                 modelContext.insert(item)
             }
             try? modelContext.save()
         }
+
+        let migrationKey = "com.himadash.migratedCleanMaintenanceBaseline.v1"
+        if !UserDefaults.standard.bool(forKey: migrationKey) {
+            let existingRecords = (try? modelContext.fetch(FetchDescriptor<MaintenanceRecord>())) ?? []
+            let recordItemIDs = Set(existingRecords.map(\.maintenanceItemID))
+            let defaultTitles = Set(MaintenanceItem.defaultHimalayan450Items(currentOdoKm: 0).map(\.title))
+            var didMutate = false
+
+            for item in existing {
+                if recordItemIDs.contains(item.id) {
+                    if !item.hasRecordedService {
+                        item.hasRecordedService = true
+                        didMutate = true
+                    }
+                } else if defaultTitles.contains(item.title) {
+                    if item.hasRecordedService || item.lastDoneKm != 0 || item.dueDate != nil {
+                        item.lastDoneKm = 0
+                        item.dueDate = nil
+                        item.hasRecordedService = false
+                        didMutate = true
+                    }
+                }
+            }
+
+            if abs(motorcycleOdometerKm - 4218.0) < 0.01 {
+                let fuelLogs = (try? modelContext.fetch(FetchDescriptor<FuelLogEntry>())) ?? []
+                let routes = (try? modelContext.fetch(FetchDescriptor<RideRoute>())) ?? []
+                if existingRecords.isEmpty && fuelLogs.isEmpty && routes.isEmpty {
+                    motorcycleOdometerKm = 0
+                }
+            }
+
+            if didMutate {
+                try? modelContext.save()
+            }
+            UserDefaults.standard.set(true, forKey: migrationKey)
+        }
+
         let favs = (try? modelContext.fetch(FetchDescriptor<FavoritePlace>())) ?? []
         if favs.isEmpty {
             modelContext.insert(FavoritePlace(name: "Casa", iconName: "house.fill", latitude: -34.9011, longitude: -56.1645))
@@ -385,6 +427,9 @@ final class AppState: ObservableObject {
             if let mid = coords.dropFirst(coords.count / 2).first {
                 if let osmRadars = try? await overpassService.fetchSpeedCameras(around: mid, halfSpanDegrees: 0.45) {
                     _ = importCameras(osmRadars)
+                }
+                if let osmHazards = try? await overpassService.fetchRoadHazardsAndAttentionPoints(around: mid, halfSpanDegrees: 0.25) {
+                    _ = importCameras(osmHazards)
                 }
             }
             if let last = coords.last {
@@ -578,6 +623,9 @@ final class AppState: ObservableObject {
             skipped += r.skipped
         }
 
+        let tollAdded = syncUruguayTollAttentionPoints()
+        added += tollAdded
+
         if !imDTOs.isEmpty || !mtopDTOs.isEmpty || !osmDTOs.isEmpty {
             let now = Date()
             lastUruguayRadarSyncDate = now
@@ -602,6 +650,24 @@ final class AppState: ObservableObject {
             osmCount: osmDTOs.count,
             errors: errors
         )
+    }
+
+    @discardableResult
+    func syncUruguayTollAttentionPoints() -> Int {
+        let dtos = UruguayTollCatalog.allBooths.map { booth in
+            ImportedCameraDTO(
+                externalID: booth.id,
+                name: "Peaje \(booth.name) (\(booth.routeName))",
+                kind: .tollBooth,
+                source: .officialUY,
+                latitude: booth.latitude,
+                longitude: booth.longitude,
+                speedLimitKmh: nil,
+                directionDegrees: nil,
+                notes: "\(booth.routeName) • \(booth.formattedKm)"
+            )
+        }
+        return importCamerasDetailed(dtos, mergeThresholdMeters: 120.0).added
     }
 
     @discardableResult

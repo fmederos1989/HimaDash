@@ -304,4 +304,136 @@ final class RadarAlertEngineTests: XCTestCase {
         )
         XCTAssertEqual(res.alert?.cameraID, cam.id)
     }
+
+    func testRadarVoiceSilencedBelowLimitAndMaxTwoStagesWhenOverspeeding() {
+        let cfg = RadarEvaluationConfig()
+        let camID = UUID()
+
+        let farWithinLimit = ActiveRadarAlert(
+            cameraID: camID,
+            name: "Radar Av. Italia",
+            kind: .fixedRadar,
+            distanceMeters: 420,
+            speedLimitKmh: 60,
+            currentSpeedKmh: 60,
+            isOverspeeding: false,
+            severity: .early
+        )
+        let closeWithinLimit = ActiveRadarAlert(
+            cameraID: camID,
+            name: "Radar Av. Italia",
+            kind: .fixedRadar,
+            distanceMeters: 150,
+            speedLimitKmh: 60,
+            currentSpeedKmh: 64,
+            isOverspeeding: false,
+            severity: .imminent
+        )
+
+        XCTAssertEqual(RadarProximityEvaluator.voiceStage(for: farWithinLimit, config: cfg), .far)
+        XCTAssertEqual(RadarProximityEvaluator.voiceStage(for: closeWithinLimit, config: cfg), .close)
+        XCTAssertFalse(RadarProximityEvaluator.shouldSpeakAlert(farWithinLimit, stage: .far, announcedStages: [], config: cfg))
+        XCTAssertFalse(RadarProximityEvaluator.shouldSpeakAlert(closeWithinLimit, stage: .close, announcedStages: [], config: cfg))
+
+        let farOver = ActiveRadarAlert(
+            cameraID: camID,
+            name: "Radar Av. Italia",
+            kind: .fixedRadar,
+            distanceMeters: 420,
+            speedLimitKmh: 60,
+            currentSpeedKmh: 72,
+            isOverspeeding: true,
+            severity: .overspeed
+        )
+        let closeOver = ActiveRadarAlert(
+            cameraID: camID,
+            name: "Radar Av. Italia",
+            kind: .fixedRadar,
+            distanceMeters: 150,
+            speedLimitKmh: 60,
+            currentSpeedKmh: 72,
+            isOverspeeding: true,
+            severity: .overspeed
+        )
+
+        XCTAssertTrue(RadarProximityEvaluator.shouldSpeakAlert(farOver, stage: .far, announcedStages: [], config: cfg))
+        XCTAssertFalse(RadarProximityEvaluator.shouldSpeakAlert(farOver, stage: .far, announcedStages: [.far], config: cfg))
+        XCTAssertTrue(RadarProximityEvaluator.shouldSpeakAlert(closeOver, stage: .close, announcedStages: [.far], config: cfg))
+        XCTAssertFalse(RadarProximityEvaluator.shouldSpeakAlert(closeOver, stage: .close, announcedStages: [.far, .close], config: cfg))
+
+        var verboseCfg = RadarEvaluationConfig()
+        verboseCfg.silenceRadarVoiceBelowLimit = false
+        XCTAssertTrue(RadarProximityEvaluator.shouldSpeakAlert(farWithinLimit, stage: .far, announcedStages: [], config: verboseCfg))
+        XCTAssertTrue(RadarProximityEvaluator.shouldSpeakAlert(closeWithinLimit, stage: .close, announcedStages: [.far], config: verboseCfg))
+    }
+
+    func testRoadHazardAndAttentionPointSpeakOnceAndRespectCategoryToggles() {
+        let cfg = RadarEvaluationConfig()
+        let hazardAlert = ActiveRadarAlert(
+            cameraID: UUID(),
+            name: "Reductor",
+            kind: .speedBump,
+            distanceMeters: 180,
+            speedLimitKmh: 30,
+            currentSpeedKmh: 45,
+            isOverspeeding: true,
+            severity: .overspeed
+        )
+        let slowHazardAlert = ActiveRadarAlert(
+            cameraID: hazardAlert.cameraID,
+            name: "Reductor",
+            kind: .speedBump,
+            distanceMeters: 180,
+            speedLimitKmh: 30,
+            currentSpeedKmh: 8,
+            isOverspeeding: false,
+            severity: .imminent
+        )
+
+        XCTAssertTrue(RadarProximityEvaluator.shouldSpeakAlert(hazardAlert, stage: .close, announcedStages: [], config: cfg))
+        XCTAssertFalse(RadarProximityEvaluator.shouldSpeakAlert(hazardAlert, stage: .close, announcedStages: [.far, .close], config: cfg))
+        XCTAssertFalse(RadarProximityEvaluator.shouldSpeakAlert(hazardAlert, stage: .close, announcedStages: [.far], config: cfg))
+        XCTAssertFalse(RadarProximityEvaluator.shouldSpeakAlert(slowHazardAlert, stage: .close, announcedStages: [], config: cfg))
+
+        let rider = CLLocationCoordinate2D(latitude: -34.9000, longitude: -56.1600)
+        let hazardCoord = GeoMath.offsetCoordinate(from: rider, distanceMeters: 150, bearingDegrees: 0)
+        let tollCoord = GeoMath.offsetCoordinate(from: rider, distanceMeters: 220, bearingDegrees: 0)
+
+        let bump = CameraCandidate(id: UUID(), name: "Lomo", kind: .speedBump, latitude: hazardCoord.latitude, longitude: hazardCoord.longitude, speedLimitKmh: nil, directionDegrees: nil, isEnabled: true)
+        let toll = CameraCandidate(id: UUID(), name: "Peaje Pando", kind: .tollBooth, latitude: tollCoord.latitude, longitude: tollCoord.longitude, speedLimitKmh: nil, directionDegrees: nil, isEnabled: true)
+
+        var noHazards = RadarEvaluationConfig()
+        noHazards.enableRoadHazardAlerts = false
+        let resNoHazard = RadarProximityEvaluator.evaluate(riderLocation: rider, riderCourseDegrees: 0, riderSpeedKmh: 50, cameras: [bump, toll], config: noHazards)
+        XCTAssertEqual(resNoHazard.alert?.cameraID, toll.id)
+        XCTAssertNil(resNoHazard.nearestDistanceMeters)
+
+        var noAttention = RadarEvaluationConfig()
+        noAttention.enableAttentionPointAlerts = false
+        let resNoAttention = RadarProximityEvaluator.evaluate(riderLocation: rider, riderCourseDegrees: 0, riderSpeedKmh: 50, cameras: [toll], config: noAttention)
+        XCTAssertNil(resNoAttention.alert)
+    }
+
+    func testAlertCategoryPriorityRadarBeatsHazardBeatsAttention() {
+        let rider = CLLocationCoordinate2D(latitude: -34.9000, longitude: -56.1600)
+        let urbanCoord = GeoMath.offsetCoordinate(from: rider, distanceMeters: 110, bearingDegrees: 0)
+        let curveCoord = GeoMath.offsetCoordinate(from: rider, distanceMeters: 190, bearingDegrees: 0)
+        let radarCoord = GeoMath.offsetCoordinate(from: rider, distanceMeters: 300, bearingDegrees: 0)
+
+        let urban = CameraCandidate(id: UUID(), name: "Zona Urbana", kind: .urbanZone, latitude: urbanCoord.latitude, longitude: urbanCoord.longitude, speedLimitKmh: nil, directionDegrees: nil, isEnabled: true)
+        let curve = CameraCandidate(id: UUID(), name: "Curva Cerrada", kind: .sharpCurve, latitude: curveCoord.latitude, longitude: curveCoord.longitude, speedLimitKmh: nil, directionDegrees: nil, isEnabled: true)
+        let radar = CameraCandidate(id: UUID(), name: "Radar 60", kind: .fixedRadar, latitude: radarCoord.latitude, longitude: radarCoord.longitude, speedLimitKmh: 60, directionDegrees: 0, isEnabled: true)
+
+        let allThree = RadarProximityEvaluator.evaluate(riderLocation: rider, riderCourseDegrees: 0, riderSpeedKmh: 55, cameras: [urban, curve, radar])
+        XCTAssertEqual(allThree.alert?.cameraID, radar.id)
+        XCTAssertEqual(allThree.nearestDistanceMeters ?? -1, 300, accuracy: 8.0)
+
+        let hazardAndAttention = RadarProximityEvaluator.evaluate(riderLocation: rider, riderCourseDegrees: 0, riderSpeedKmh: 55, cameras: [urban, curve])
+        XCTAssertEqual(hazardAndAttention.alert?.cameraID, curve.id)
+        XCTAssertNil(hazardAndAttention.nearestDistanceMeters)
+
+        let attentionOnly = RadarProximityEvaluator.evaluate(riderLocation: rider, riderCourseDegrees: 0, riderSpeedKmh: 55, cameras: [urban])
+        XCTAssertEqual(attentionOnly.alert?.cameraID, urban.id)
+        XCTAssertNil(attentionOnly.nearestDistanceMeters)
+    }
 }

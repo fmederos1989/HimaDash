@@ -1022,56 +1022,63 @@ final class VoiceAlertService: ObservableObject {
     // MARK: - Radar & Test Alerts
 
     @discardableResult
-    func announceRadarAlert(_ alert: ActiveRadarAlert) -> Bool {
-        let urgent = alert.kind.isEnforcedSpeedAlert && (alert.severity == .overspeed || alert.severity == .imminent)
-
-        if !isVoiceEnabled {
-            playRadarChime(urgent: urgent)
-            return true
-        }
-
+    func announceRadarAlert(_ alert: ActiveRadarAlert, stage: RadarVoiceStage = .far) -> Bool {
         let distText = Self.formatSpokenDistance(alert.distanceMeters)
         let limitClause = alert.speedLimitKmh.map { ", máxima \($0)" } ?? ""
-        let priority: SpeechPriority = alert.isOverspeeding ? .urgent : .high
+        let label = alert.kind.spokenLabel
+        let capLabel = label.prefix(1).uppercased() + label.dropFirst()
 
+        let urgent: Bool
+        let priority: SpeechPriority
         let message: String
         let force: Bool
         let cooldown: TimeInterval
 
-        switch voiceStyle {
-        case .natural:
+        switch alert.kind.category {
+        case .radar:
+            urgent = alert.isOverspeeding || stage == .close
             if alert.isOverspeeding {
-                message = "Bajá la velocidad, \(alert.kind.spokenLabel) a \(distText)\(limitClause)."
-                force = true; cooldown = 0
-            } else if alert.severity == .imminent {
-                message = "\(alert.kind.spokenLabel) en \(distText)\(limitClause)."
-                force = false; cooldown = 3.0
+                priority = .urgent
+                force = true
+                cooldown = 0
+                if stage == .close {
+                    let target = alert.speedLimitKmh.map(String.init) ?? "la máxima"
+                    message = "Bajá a \(target), \(label) a \(distText)."
+                } else {
+                    switch voiceStyle {
+                    case .sport:
+                        message = "Exceso, \(label) a \(distText)\(limitClause)."
+                    case .natural, .sultry:
+                        message = "\(capLabel) a \(distText)\(limitClause). Bajá la velocidad."
+                    }
+                }
             } else {
-                message = "Precaución, \(alert.kind.spokenLabel) a \(distText)\(limitClause)."
-                force = false; cooldown = 4.0
+                priority = .high
+                force = false
+                cooldown = stage == .close ? 2.5 : 4.0
+                if stage == .close {
+                    message = "\(capLabel) en \(distText)\(limitClause)."
+                } else {
+                    message = "\(capLabel) a \(distText)\(limitClause)."
+                }
             }
-        case .sultry:
-            if alert.isOverspeeding {
-                message = "Bajá un poco la velocidad, hay \(alert.kind.spokenLabel) a \(distText)\(limitClause)."
-                force = true; cooldown = 0
-            } else if alert.severity == .imminent {
-                message = "Atento, \(alert.kind.spokenLabel) en \(distText)\(limitClause)."
-                force = false; cooldown = 3.0
-            } else {
-                message = "Ojo más adelante, \(alert.kind.spokenLabel) a \(distText)\(limitClause)."
-                force = false; cooldown = 4.0
-            }
-        case .sport:
-            if alert.isOverspeeding {
-                message = "Exceso de velocidad, \(alert.kind.spokenLabel) a \(distText)\(limitClause)."
-                force = true; cooldown = 0
-            } else if alert.severity == .imminent {
-                message = "\(alert.kind.spokenLabel), \(distText)\(limitClause)."
-                force = false; cooldown = 3.0
-            } else {
-                message = "Atención, \(alert.kind.spokenLabel) a \(distText)\(limitClause)."
-                force = false; cooldown = 4.0
-            }
+        case .roadHazard:
+            urgent = false
+            priority = .high
+            force = false
+            cooldown = 3.0
+            message = "\(capLabel) a \(distText)."
+        case .attentionPoint:
+            urgent = false
+            priority = .normal
+            force = false
+            cooldown = 4.0
+            message = "\(capLabel) a \(distText)\(limitClause)."
+        }
+
+        if !isVoiceEnabled {
+            playRadarChime(urgent: urgent)
+            return true
         }
 
         let spoken = speakInternal(

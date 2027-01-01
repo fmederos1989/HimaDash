@@ -655,9 +655,29 @@ struct NavigationTabView: View {
     // MARK: - Waze-style Active Radar Banner
 
     private func activeRadarBanner(_ alert: ActiveRadarAlert, compact: Bool) -> some View {
-        let bgColor: Color = alert.isOverspeeding ? HimaTheme.alertRed : (alert.severity == .imminent ? HimaTheme.warningOrange : HimaTheme.bgCard)
-        let borderColor: Color = alert.isOverspeeding ? .white : HimaTheme.amber
-        let textColor: Color = (alert.isOverspeeding || alert.severity == .imminent) ? .white : HimaTheme.textPrimary
+        let bgColor: Color
+        let borderColor: Color
+        let textColor: Color
+        if alert.isOverspeeding {
+            bgColor = HimaTheme.alertRed
+            borderColor = .white
+            textColor = .white
+        } else {
+            switch alert.kind.category {
+            case .radar:
+                bgColor = alert.severity == .imminent ? HimaTheme.warningOrange : HimaTheme.bgCard
+                borderColor = HimaTheme.amber
+                textColor = alert.severity == .imminent ? .white : HimaTheme.textPrimary
+            case .roadHazard:
+                bgColor = Color(hex: "#3A2A06")
+                borderColor = HimaTheme.amber
+                textColor = .white
+            case .attentionPoint:
+                bgColor = Color(hex: "#0D2436")
+                borderColor = alert.kind.color
+                textColor = .white
+            }
+        }
 
         return HStack(spacing: compact ? 8 : 12) {
             Image(systemName: alert.kind.systemImage)

@@ -592,7 +592,7 @@ final class NewFeaturesTests: XCTestCase {
         let mid = CLLocationCoordinate2D(latitude: -34.8918, longitude: -56.1350)
         let end = CLLocationCoordinate2D(latitude: -34.8908, longitude: -56.1260)
         tileRenderer.activeRouteCoordinates = [start, mid, end]
-        tileRenderer.cameraMarkers = [(coord: mid, limit: 60, colorHex: "#FF3B30")]
+        tileRenderer.cameraMarkers = [(coord: mid, limit: 60, colorHex: "#FF3B30", kind: .fixedRadar)]
 
         let size = CGSize(width: 526, height: 300)
         let mapImg = tileRenderer.renderMapFrame(
@@ -643,5 +643,45 @@ final class NewFeaturesTests: XCTestCase {
         )
         XCTAssertEqual(dayMap.size.width, 526, accuracy: 0.5)
         XCTAssertEqual(dayMap.size.height, 300, accuracy: 0.5)
+    }
+
+    func testGPXAndOverpassClassifyRoadHazardsAndAttentionPoints() {
+        XCTAssertEqual(GPXService.classifyCameraKind(from: "Reductor de velocidad"), .speedBump)
+        XCTAssertEqual(GPXService.classifyCameraKind(from: "Curva peligrosa Ruta 12"), .sharpCurve)
+        XCTAssertEqual(GPXService.classifyCameraKind(from: "Cruce peligroso"), .dangerousIntersection)
+        XCTAssertEqual(GPXService.classifyCameraKind(from: "Paso a nivel"), .railroadCrossing)
+        XCTAssertEqual(GPXService.classifyCameraKind(from: "Paso peatonal elevado"), .raisedCrosswalk)
+        XCTAssertEqual(GPXService.classifyCameraKind(from: "Puente estrecho"), .narrowBridge)
+        XCTAssertEqual(GPXService.classifyCameraKind(from: "Zona urbana"), .urbanZone)
+        XCTAssertEqual(GPXService.classifyCameraKind(from: "Cruce de animales"), .animalCrossing)
+        XCTAssertEqual(GPXService.classifyCameraKind(from: "Peaje Pando"), .tollBooth)
+        XCTAssertEqual(GPXService.classifyCameraKind(from: "Zona escolar"), .schoolZone)
+        XCTAssertEqual(GPXService.classifyCameraKind(from: "ANCAP Ruta 1"), .fuel)
+        XCTAssertEqual(GPXService.classifyCameraKind(from: "Radar fijo 60"), .fixedRadar)
+
+        XCTAssertEqual(OverpassRadarService.classifyOverpassElement(tags: ["traffic_calming": "bump"]), .speedBump)
+        XCTAssertEqual(OverpassRadarService.classifyOverpassElement(tags: ["traffic_calming": "table"]), .raisedCrosswalk)
+        XCTAssertEqual(OverpassRadarService.classifyOverpassElement(tags: ["railway": "level_crossing"]), .railroadCrossing)
+        XCTAssertEqual(OverpassRadarService.classifyOverpassElement(tags: ["barrier": "toll_booth"]), .tollBooth)
+        XCTAssertEqual(OverpassRadarService.classifyOverpassElement(tags: ["bridge": "yes", "narrow": "yes"]), .narrowBridge)
+        XCTAssertEqual(OverpassRadarService.classifyOverpassElement(tags: ["hazard": "curve"]), .sharpCurve)
+        XCTAssertEqual(OverpassRadarService.classifyOverpassElement(tags: ["traffic_sign": "animal_crossing"]), .animalCrossing)
+        XCTAssertEqual(OverpassRadarService.classifyOverpassElement(tags: ["traffic_sign": "city_limit"]), .urbanZone)
+        XCTAssertEqual(OverpassRadarService.classifyOverpassElement(tags: ["traffic_sign": "school"]), .schoolZone)
+        XCTAssertEqual(OverpassRadarService.classifyOverpassElement(tags: ["highway": "speed_camera"]), .fixedRadar)
+    }
+
+    func testDefaultHimalayanMaintenanceItemsStartWithoutPreloadedRecords() {
+        let defaults = MaintenanceItem.defaultHimalayan450Items(currentOdoKm: 4218)
+        XCTAssertEqual(defaults.count, 6)
+        for item in defaults {
+            XCTAssertFalse(item.hasRecordedService)
+            XCTAssertEqual(item.lastDoneKm, 0, accuracy: 0.001)
+            XCTAssertNil(item.dueDate)
+            XCTAssertNil(item.nextDueKm())
+            XCTAssertEqual(item.progressFraction(currentOdo: 1200), 0, accuracy: 0.001)
+            XCTAssertFalse(item.isOverdue(currentOdo: 25000))
+            XCTAssertFalse(item.isDueSoon(currentOdo: 25000))
+        }
     }
 }

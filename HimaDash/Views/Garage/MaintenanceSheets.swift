@@ -91,7 +91,7 @@ struct EditMaintenanceItemSheet: View {
                         HStack {
                             Text("Último realizado (km)")
                             Spacer()
-                            TextField("0", text: $lastDoneKmText)
+                            TextField("Sin registro", text: $lastDoneKmText)
                                 .keyboardType(.decimalPad)
                                 .multilineTextAlignment(.trailing)
                         }
@@ -220,7 +220,7 @@ struct EditMaintenanceItemSheet: View {
             category = item.category
             intervalKmText = item.intervalKm > 0 ? "\(Int(item.intervalKm.rounded()))" : "0"
             intervalMonthsText = "\(max(0, item.intervalMonths))"
-            lastDoneKmText = "\(Int(item.lastDoneKm.rounded()))"
+            lastDoneKmText = item.hasRecordedService ? "\(Int(item.lastDoneKm.rounded()))" : ""
             reminderLeadKmText = "\(Int(max(0, item.reminderLeadKm).rounded()))"
             reminderLeadDaysText = "\(max(1, item.reminderLeadDays))"
             notes = item.notes
@@ -238,7 +238,7 @@ struct EditMaintenanceItemSheet: View {
                 controlMode = .byDate
             }
         } else {
-            lastDoneKmText = "\(Int(appState.motorcycleOdometerKm.rounded()))"
+            lastDoneKmText = ""
             intervalKmText = "1000"
             intervalMonthsText = "0"
             reminderLeadKmText = "200"
@@ -261,7 +261,10 @@ struct EditMaintenanceItemSheet: View {
         let resolvedDueDate: Date? = (controlMode == .byDate || controlMode == .both) && hasDueDate
             ? dueDate
             : nil
-        let resolvedLastDoneKm = max(0, parseDouble(lastDoneKmText) ?? appState.motorcycleOdometerKm)
+        let trimmedLastDone = lastDoneKmText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let enteredLastDone = trimmedLastDone.isEmpty ? nil : parseDouble(trimmedLastDone).map { max(0, $0) }
+        let resolvedLastDoneKm = enteredLastDone ?? (existingItem?.hasRecordedService == true ? (existingItem?.lastDoneKm ?? 0) : 0)
+        let resolvedHasRecorded = (enteredLastDone != nil) || (resolvedDueDate != nil) || (existingItem?.hasRecordedService ?? false)
         let resolvedLeadKm = max(0, parseDouble(reminderLeadKmText) ?? 200)
         let resolvedLeadDays = max(1, Int(reminderLeadDaysText.trimmingCharacters(in: .whitespaces)) ?? 15)
         let trimmedNotes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -274,6 +277,7 @@ struct EditMaintenanceItemSheet: View {
             item.reminderLeadKm = resolvedLeadKm
             item.reminderLeadDays = resolvedLeadDays
             item.lastDoneKm = resolvedLastDoneKm
+            item.hasRecordedService = resolvedHasRecorded
             item.dueDate = resolvedDueDate
             item.notes = trimmedNotes
             try? modelContext.save()
@@ -289,7 +293,8 @@ struct EditMaintenanceItemSheet: View {
                 reminderLeadDays: resolvedLeadDays,
                 lastDoneKm: resolvedLastDoneKm,
                 dueDate: resolvedDueDate,
-                notes: trimmedNotes
+                notes: trimmedNotes,
+                hasRecordedService: resolvedHasRecorded
             )
             modelContext.insert(newItem)
             try? modelContext.save()
@@ -303,6 +308,38 @@ struct EditMaintenanceItemSheet: View {
         let val = Double(raw.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: "."))
         guard let val, val.isFinite else { return nil }
         return val
+    }
+}
+
+enum MaintenanceRecordSync {
+    @MainActor
+    static func syncParentItem(for itemID: UUID, in modelContext: ModelContext) {
+        let items = (try? modelContext.fetch(FetchDescriptor<MaintenanceItem>())) ?? []
+        guard let item = items.first(where: { $0.id == itemID }) else { return }
+        let allRecords = (try? modelContext.fetch(FetchDescriptor<MaintenanceRecord>())) ?? []
+        let related = allRecords
+            .filter { $0.maintenanceItemID == itemID }
+            .sorted {
+                if $0.performedAt == $1.performedAt {
+                    return $0.odometerKm < $1.odometerKm
+                }
+                return $0.performedAt < $1.performedAt
+            }
+
+        if let latest = related.last {
+            item.hasRecordedService = true
+            item.lastDoneKm = latest.odometerKm
+            item.lastDoneDate = latest.performedAt
+            if item.intervalMonths > 0 {
+                item.dueDate = Calendar.current.date(byAdding: .month, value: item.intervalMonths, to: latest.performedAt)
+            }
+        } else {
+            item.hasRecordedService = false
+            item.lastDoneKm = 0
+            if item.intervalMonths > 0 && item.intervalKm == 0 {
+                item.dueDate = nil
+            }
+        }
     }
 }
 
@@ -431,10 +468,12 @@ struct LogMaintenanceSheet: View {
             workshopName: workshopName.trimmingCharacters(in: .whitespacesAndNewlines),
             notes: notes.trimmingCharacters(in: .whitespacesAndNewlines)
         )
+        let wasRecorded = item.hasRecordedService
         modelContext.insert(record)
+        item.hasRecordedService = true
 
         // Do not regress lastDoneKm/lastDoneDate if user logs an older historical record
-        if odo >= item.lastDoneKm || performedAt >= item.lastDoneDate {
+        if !wasRecorded || odo >= item.lastDoneKm || performedAt >= item.lastDoneDate {
             item.lastDoneKm = odo
             item.lastDoneDate = performedAt
             if item.intervalMonths > 0 {
@@ -449,6 +488,8 @@ struct LogMaintenanceSheet: View {
             appState.motorcycleOdometerKm = odo
         }
         try? modelContext.save()
+        MaintenanceRecordSync.syncParentItem(for: item.id, in: modelContext)
+        try? modelContext.save()
         appState.syncMaintenanceNotifications()
         appState.showToast("\(item.title) registrado en historial")
         dismiss()
@@ -461,16 +502,190 @@ struct LogMaintenanceSheet: View {
     }
 }
 
+struct EditMaintenanceRecordSheet: View {
+    @EnvironmentObject private var appState: AppState
+    @Environment(\.modelContext) private var modelContext
+    @Environment(\.dismiss) private var dismiss
+
+    let record: MaintenanceRecord
+
+    @State private var itemTitle: String = ""
+    @State private var category: MaintenanceCategory = .service
+    @State private var performedAt: Date = Date()
+    @State private var odoText: String = ""
+    @State private var costText: String = ""
+    @State private var workshopName: String = ""
+    @State private var notes: String = ""
+    @State private var showDeleteConfirm = false
+
+    private let workshopPresets = ["Taller propio", "Service RE", "Lubricentro", "Gomería"]
+
+    private var canSave: Bool {
+        guard !itemTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+        guard let odo = parseDouble(odoText), odo >= 0 else { return false }
+        return true
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Datos del registro") {
+                    TextField("Trabajo", text: $itemTitle)
+                    Picker("Categoría", selection: $category) {
+                        ForEach(MaintenanceCategory.allCases) { cat in
+                            Label(cat.displayName, systemImage: cat.systemImage).tag(cat)
+                        }
+                    }
+                    DatePicker("Fecha", selection: $performedAt, displayedComponents: .date)
+                    HStack {
+                        Text("Odómetro (km)")
+                        Spacer()
+                        TextField("0", text: $odoText)
+                            .keyboardType(.decimalPad)
+                            .multilineTextAlignment(.trailing)
+                            .foregroundStyle(HimaTheme.amber)
+                    }
+                }
+                .listRowBackground(HimaTheme.bgCard)
+
+                Section("Costo y Taller (opcional)") {
+                    HStack {
+                        Text("Costo ($ UY)")
+                        Spacer()
+                        TextField("0", text: $costText)
+                            .keyboardType(.decimalPad)
+                            .multilineTextAlignment(.trailing)
+                            .foregroundStyle(HimaTheme.safeGreen)
+                    }
+
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(workshopPresets, id: \.self) { preset in
+                                let active = workshopName == preset
+                                Button(preset) {
+                                    workshopName = preset
+                                }
+                                .font(.caption.bold())
+                                .foregroundStyle(active ? .black : .white)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6)
+                                .background(active ? HimaTheme.amber : HimaTheme.bgElevated)
+                                .clipShape(Capsule())
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(.vertical, 2)
+                    }
+
+                    TextField("Taller / Lugar", text: $workshopName)
+                }
+                .listRowBackground(HimaTheme.bgCard)
+
+                Section("Notas") {
+                    TextField("Detalle del trabajo…", text: $notes, axis: .vertical)
+                        .lineLimit(2...5)
+                }
+                .listRowBackground(HimaTheme.bgCard)
+
+                Section {
+                    Button(role: .destructive) {
+                        showDeleteConfirm = true
+                    } label: {
+                        Label("Eliminar registro", systemImage: "trash.fill")
+                            .foregroundStyle(HimaTheme.alertRed)
+                    }
+                }
+                .listRowBackground(HimaTheme.bgCard)
+            }
+            .scrollContentBackground(.hidden)
+            .background(HimaTheme.bgPrimary)
+            .navigationTitle("Editar Registro")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancelar") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Guardar") {
+                        saveChanges()
+                    }
+                    .fontWeight(.bold)
+                    .foregroundStyle(HimaTheme.amber)
+                    .disabled(!canSave)
+                }
+            }
+            .confirmationDialog("¿Eliminar este registro?", isPresented: $showDeleteConfirm, titleVisibility: .visible) {
+                Button("Eliminar", role: .destructive) {
+                    let parentID = record.maintenanceItemID
+                    modelContext.delete(record)
+                    try? modelContext.save()
+                    MaintenanceRecordSync.syncParentItem(for: parentID, in: modelContext)
+                    try? modelContext.save()
+                    appState.syncMaintenanceNotifications()
+                    appState.showToast("Registro eliminado")
+                    dismiss()
+                }
+                Button("Cancelar", role: .cancel) {}
+            }
+            .onAppear {
+                itemTitle = record.itemTitle
+                category = record.category
+                performedAt = record.performedAt
+                odoText = "\(Int(record.odometerKm.rounded()))"
+                costText = record.cost > 0 ? String(format: "%.0f", record.cost) : ""
+                workshopName = record.workshopName
+                notes = record.notes
+            }
+        }
+    }
+
+    private func saveChanges() {
+        let cleanTitle = itemTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanTitle.isEmpty, let odo = parseDouble(odoText), odo >= 0 else { return }
+        record.itemTitle = cleanTitle
+        record.category = category
+        record.performedAt = performedAt
+        record.odometerKm = odo
+        record.cost = max(0, parseDouble(costText) ?? 0)
+        record.workshopName = workshopName.trimmingCharacters(in: .whitespacesAndNewlines)
+        record.notes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        try? modelContext.save()
+        MaintenanceRecordSync.syncParentItem(for: record.maintenanceItemID, in: modelContext)
+        if odo > appState.motorcycleOdometerKm {
+            appState.motorcycleOdometerKm = odo
+        }
+        try? modelContext.save()
+        appState.syncMaintenanceNotifications()
+        appState.showToast("Registro actualizado")
+        dismiss()
+    }
+
+    private func parseDouble(_ raw: String) -> Double? {
+        let val = Double(raw.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: "."))
+        guard let val, val.isFinite else { return nil }
+        return val
+    }
+}
+
 struct MaintenanceHistorySheet: View {
+    @EnvironmentObject private var appState: AppState
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
     @Query(sort: \MaintenanceRecord.performedAt, order: .reverse) private var records: [MaintenanceRecord]
 
+    var initialItemID: UUID? = nil
+
     @State private var selectedCategory: MaintenanceCategory? = nil
+    @State private var filterItemID: UUID? = nil
+    @State private var editingRecord: MaintenanceRecord? = nil
 
     private var filteredRecords: [MaintenanceRecord] {
-        guard let selectedCategory else { return records }
-        return records.filter { $0.category == selectedCategory }
+        records.filter { rec in
+            if let filterItemID, rec.maintenanceItemID != filterItemID { return false }
+            if let selectedCategory, rec.category != selectedCategory { return false }
+            return true
+        }
     }
 
     private var totalSpent: Double {
@@ -490,7 +705,7 @@ struct MaintenanceHistorySheet: View {
                                 Text("\(filteredRecords.count) trabajos")
                                     .font(.headline.bold())
                                     .foregroundStyle(.white)
-                                Text(selectedCategory?.displayName ?? "Todas las categorías")
+                                Text(selectedCategory?.displayName ?? (filterItemID != nil ? "Filtrado por ítem" : "Todas las categorías"))
                                     .font(.caption)
                                     .foregroundStyle(HimaTheme.textSecondary)
                             }
@@ -507,6 +722,25 @@ struct MaintenanceHistorySheet: View {
                         .padding(14)
                         .himaCard(cornerRadius: 16)
                         .padding(.horizontal)
+
+                        if filterItemID != nil {
+                            HStack {
+                                Button {
+                                    filterItemID = nil
+                                } label: {
+                                    Label("Mostrando un mantenimiento • Ver todos", systemImage: "xmark.circle.fill")
+                                        .font(.caption.bold())
+                                        .foregroundStyle(HimaTheme.routeCyan)
+                                        .padding(.horizontal, 12)
+                                        .padding(.vertical, 6)
+                                        .background(HimaTheme.bgElevated)
+                                        .clipShape(Capsule())
+                                }
+                                .buttonStyle(.plain)
+                                Spacer()
+                            }
+                            .padding(.horizontal)
+                        }
 
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: 8) {
@@ -542,50 +776,79 @@ struct MaintenanceHistorySheet: View {
                     } else {
                         List {
                             ForEach(filteredRecords) { record in
-                                VStack(alignment: .leading, spacing: 5) {
-                                    HStack(alignment: .top) {
-                                        Image(systemName: record.category.systemImage)
-                                            .foregroundStyle(HimaTheme.amber)
-                                            .frame(width: 22)
-                                        VStack(alignment: .leading, spacing: 2) {
-                                            Text(record.itemTitle)
-                                                .font(.subheadline.bold())
-                                                .foregroundStyle(.white)
-                                            HStack(spacing: 6) {
-                                                Text(record.performedAt, style: .date)
-                                                Text("•")
-                                                Text("\(Int(record.odometerKm.rounded())) km")
+                                Button {
+                                    editingRecord = record
+                                } label: {
+                                    VStack(alignment: .leading, spacing: 5) {
+                                        HStack(alignment: .top) {
+                                            Image(systemName: record.category.systemImage)
+                                                .foregroundStyle(HimaTheme.amber)
+                                                .frame(width: 22)
+                                            VStack(alignment: .leading, spacing: 2) {
+                                                Text(record.itemTitle)
+                                                    .font(.subheadline.bold())
+                                                    .foregroundStyle(.white)
+                                                HStack(spacing: 6) {
+                                                    Text(record.performedAt, style: .date)
+                                                    Text("•")
+                                                    Text("\(Int(record.odometerKm.rounded())) km")
+                                                }
+                                                .font(.caption2)
+                                                .foregroundStyle(HimaTheme.textSecondary)
                                             }
-                                            .font(.caption2)
-                                            .foregroundStyle(HimaTheme.textSecondary)
+                                            Spacer()
+                                            HStack(spacing: 8) {
+                                                if record.cost > 0 {
+                                                    Text(String(format: "$%.0f", record.cost))
+                                                        .font(.subheadline.bold())
+                                                        .foregroundStyle(HimaTheme.safeGreen)
+                                                }
+                                                Image(systemName: "pencil.circle.fill")
+                                                    .font(.title3)
+                                                    .foregroundStyle(HimaTheme.amber)
+                                            }
                                         }
-                                        Spacer()
-                                        if record.cost > 0 {
-                                            Text(String(format: "$%.0f", record.cost))
-                                                .font(.subheadline.bold())
-                                                .foregroundStyle(HimaTheme.safeGreen)
+                                        if !record.workshopName.isEmpty {
+                                            Label(record.workshopName, systemImage: "building.2.fill")
+                                                .font(.caption2.bold())
+                                                .foregroundStyle(HimaTheme.routeCyan)
+                                        }
+                                        if !record.notes.isEmpty {
+                                            Text(record.notes)
+                                                .font(.caption)
+                                                .foregroundStyle(HimaTheme.textSecondary)
                                         }
                                     }
-                                    if !record.workshopName.isEmpty {
-                                        Label(record.workshopName, systemImage: "building.2.fill")
-                                            .font(.caption2.bold())
-                                            .foregroundStyle(HimaTheme.routeCyan)
-                                    }
-                                    if !record.notes.isEmpty {
-                                        Text(record.notes)
-                                            .font(.caption)
-                                            .foregroundStyle(HimaTheme.textSecondary)
-                                    }
+                                    .padding(.vertical, 4)
                                 }
-                                .padding(.vertical, 4)
+                                .buttonStyle(.plain)
+                                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                                    Button(role: .destructive) {
+                                        deleteRecord(record)
+                                    } label: {
+                                        Label("Eliminar", systemImage: "trash")
+                                    }
+                                    Button {
+                                        editingRecord = record
+                                    } label: {
+                                        Label("Editar", systemImage: "pencil")
+                                    }
+                                    .tint(HimaTheme.amber)
+                                }
                                 .listRowBackground(HimaTheme.bgCard)
                             }
                             .onDelete { offsets in
                                 let toDelete = offsets.map { filteredRecords[$0] }
+                                let parentIDs = Set(toDelete.map(\.maintenanceItemID))
                                 for rec in toDelete {
                                     modelContext.delete(rec)
                                 }
                                 try? modelContext.save()
+                                for id in parentIDs {
+                                    MaintenanceRecordSync.syncParentItem(for: id, in: modelContext)
+                                }
+                                try? modelContext.save()
+                                appState.syncMaintenanceNotifications()
                             }
                         }
                         .scrollContentBackground(.hidden)
@@ -601,7 +864,23 @@ struct MaintenanceHistorySheet: View {
                         .foregroundStyle(HimaTheme.amber)
                 }
             }
+            .sheet(item: $editingRecord) { rec in
+                EditMaintenanceRecordSheet(record: rec)
+            }
+            .onAppear {
+                filterItemID = initialItemID
+            }
         }
+    }
+
+    private func deleteRecord(_ rec: MaintenanceRecord) {
+        let parentID = rec.maintenanceItemID
+        modelContext.delete(rec)
+        try? modelContext.save()
+        MaintenanceRecordSync.syncParentItem(for: parentID, in: modelContext)
+        try? modelContext.save()
+        appState.syncMaintenanceNotifications()
+        appState.showToast("Registro eliminado")
     }
 
     private func filterChip(title: String, active: Bool, action: @escaping () -> Void) -> some View {

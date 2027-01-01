@@ -22,6 +22,7 @@ struct GarageView: View {
     @State private var editingMaintenanceItem: MaintenanceItem?
     @State private var loggingMaintenanceItem: MaintenanceItem?
     @State private var showMaintenanceHistorySheet = false
+    @State private var historyFilterItemID: UUID? = nil
     @State private var exportedBackupURL: URL?
     @State private var showBackupImporter = false
 
@@ -204,6 +205,7 @@ struct GarageView: View {
                             .buttonStyle(.plain)
 
                             Button {
+                                historyFilterItemID = nil
                                 showMaintenanceHistorySheet = true
                             } label: {
                                 Label("Historial (\(maintenanceRecords.count))", systemImage: "clock.arrow.circlepath")
@@ -621,7 +623,7 @@ struct GarageView: View {
                 LogMaintenanceSheet(item: item)
             }
             .sheet(isPresented: $showMaintenanceHistorySheet) {
-                MaintenanceHistorySheet()
+                MaintenanceHistorySheet(initialItemID: historyFilterItemID)
             }
             .fileImporter(
                 isPresented: $showBackupImporter,
@@ -688,42 +690,69 @@ struct GarageView: View {
 
     private func maintenanceRow(_ item: MaintenanceItem) -> some View {
         let currentOdo = appState.motorcycleOdometerKm
+        let hasBaseline = item.hasRecordedService || item.dueDate != nil
         let progress = item.progressFraction(currentOdo: currentOdo)
         let rem = item.remainingKm(currentOdo: currentOdo)
         let overdue = item.isOverdue(currentOdo: currentOdo)
         let dueSoon = item.isDueSoon(currentOdo: currentOdo)
-        let barColor: Color = overdue ? HimaTheme.alertRed : (dueSoon ? HimaTheme.amber : HimaTheme.safeGreen)
+        let barColor: Color = !hasBaseline
+            ? HimaTheme.textSecondary
+            : (overdue ? HimaTheme.alertRed : (dueSoon ? HimaTheme.amber : HimaTheme.safeGreen))
         let historyCount = maintenanceRecords.filter { $0.maintenanceItemID == item.id }.count
 
         return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
-                Button {
-                    editingMaintenanceItem = item
-                } label: {
-                    HStack(spacing: 8) {
+                HStack(spacing: 8) {
+                    Button {
+                        editingMaintenanceItem = item
+                    } label: {
                         Image(systemName: item.category.systemImage)
                             .foregroundStyle(barColor)
                             .frame(width: 20)
-                        VStack(alignment: .leading, spacing: 1) {
+                    }
+                    .buttonStyle(.plain)
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Button {
+                            editingMaintenanceItem = item
+                        } label: {
                             Text(item.title)
                                 .font(.subheadline.bold())
                                 .foregroundStyle(.white)
                                 .lineLimit(1)
-                            HStack(spacing: 4) {
+                        }
+                        .buttonStyle(.plain)
+
+                        HStack(spacing: 4) {
+                            if item.hasRecordedService {
                                 Text("Últ.: \(Int(item.lastDoneKm.rounded())) km")
                                 Text("•")
                                 Text(item.lastDoneDate, style: .date)
-                                if historyCount > 0 {
+                            } else if item.intervalKm > 0 {
+                                Text("Sin registros aún • cada \(Int(item.intervalKm.rounded())) km")
+                            } else if item.dueDate == nil && item.intervalMonths > 0 {
+                                Text("Sin fecha cargada • cada \(item.intervalMonths) m")
+                            } else if item.dueDate == nil {
+                                Text("Sin registros aún")
+                            }
+
+                            if historyCount > 0 {
+                                Button {
+                                    historyFilterItemID = item.id
+                                    showMaintenanceHistorySheet = true
+                                } label: {
                                     Text("• \(historyCount) reg.")
+                                        .fontWeight(.semibold)
                                         .foregroundStyle(HimaTheme.routeCyan)
                                 }
+                                .buttonStyle(.plain)
                             }
-                            .font(.caption2)
-                            .foregroundStyle(HimaTheme.textSecondary)
                         }
+                        .font(.caption2)
+                        .foregroundStyle(HimaTheme.textSecondary)
+                        .lineLimit(1)
                     }
                 }
-                .buttonStyle(.plain)
 
                 Spacer(minLength: 4)
 
@@ -751,7 +780,7 @@ struct GarageView: View {
                 .buttonStyle(.plain)
             }
 
-            if item.intervalKm > 0 {
+            if item.hasRecordedService && item.intervalKm > 0 {
                 ProgressView(value: progress)
                     .tint(barColor)
                 HStack {

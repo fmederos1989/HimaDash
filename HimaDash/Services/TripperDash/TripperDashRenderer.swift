@@ -54,9 +54,9 @@ final class TripperDashRenderer {
                 drawTelemetryRadarMode(ctx: ctx, rect: rect, center: center, radius: radius, state: state, pulse: pulsePhase)
             }
 
-            // Upper-semicircle green/red speed rim arc ONLY when a radar alert is active nearby
+            // Upper-semicircle green/red speed rim arc ONLY for speed radars or active overspeeding
             if let alert = state.activeRadarAlert {
-                if w > h {
+                if w > h && (alert.kind.category == .radar || alert.isOverspeeding) {
                     let isOver = alert.isOverspeeding
                     let rimColor: UIColor = isOver ? (pulsePhase ? HimaTheme.uiAlertRed : UIColor(hex: "#FF6B6B")) : HimaTheme.uiSafeGreen
                     let rimWidth: CGFloat = isOver ? 13 : 8
@@ -521,10 +521,17 @@ final class TripperDashRenderer {
         if alert.isOverspeeding {
             let fill = pulse ? UIColor(hex: "#DC2626").withAlphaComponent(0.96) : UIColor(hex: "#B91C1C").withAlphaComponent(0.94)
             return (fill, .white)
-        } else if alert.severity == .imminent {
-            return (UIColor(hex: "#D94614").withAlphaComponent(0.94), UIColor(hex: "#FFCDD2"))
-        } else {
+        }
+        switch alert.kind.category {
+        case .radar:
+            if alert.severity == .imminent {
+                return (UIColor(hex: "#D94614").withAlphaComponent(0.94), UIColor(hex: "#FFCDD2"))
+            }
             return (UIColor(hex: "#D98A0C").withAlphaComponent(0.93), UIColor(hex: "#FFE0A3"))
+        case .roadHazard:
+            return (UIColor(hex: "#D97706").withAlphaComponent(0.94), UIColor(hex: "#FDE68A"))
+        case .attentionPoint:
+            return (alert.kind.uiColor.withAlphaComponent(0.92), UIColor.white.withAlphaComponent(0.92))
         }
     }
 
@@ -562,10 +569,15 @@ final class TripperDashRenderer {
         let ringColor: UIColor
         if alert.isOverspeeding {
             ringColor = pulse ? HimaTheme.uiAlertRed : UIColor(hex: "#FF6B6B")
-        } else if alert.severity == .imminent {
-            ringColor = HimaTheme.uiAlertRed
         } else {
-            ringColor = HimaTheme.uiAmber
+            switch alert.kind.category {
+            case .radar:
+                ringColor = alert.severity == .imminent ? HimaTheme.uiAlertRed : HimaTheme.uiAmber
+            case .roadHazard:
+                ringColor = UIColor(hex: "#F59E0B")
+            case .attentionPoint:
+                ringColor = alert.kind.uiColor
+            }
         }
 
         // High-contrast outer alert ring (round mode only; 526x300 uses the upper-semicircle green/red speed rim)

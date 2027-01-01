@@ -132,7 +132,8 @@ final class TollAlertMonitor: ObservableObject {
         courseDegrees: Double,
         speedKmh: Double,
         routeCoordinates: [CLLocationCoordinate2D],
-        voiceService: VoiceAlertService?
+        voiceService: VoiceAlertService?,
+        suppressVoice: Bool = false
     ) {
         guard tollAlertsEnabled else {
             activeApproachingToll = nil
@@ -145,7 +146,7 @@ final class TollAlertMonitor: ObservableObject {
         )
         activeApproachingToll = match
 
-        guard let match, speedKmh >= 15.0 else { return }
+        guard !suppressVoice, let match, speedKmh >= 15.0 else { return }
         let now = Date()
         if let last = spokenTollAt[match.booth.id], now.timeIntervalSince(last) < 180.0 {
             return

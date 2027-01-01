@@ -9,8 +9,10 @@ struct RadarsHubView: View {
     @Query(sort: \SpeedCamera.createdAt, order: .reverse) private var cameras: [SpeedCamera]
 
     @State private var searchText = ""
+    @State private var categoryFilter: AlertCategory? = nil
     @State private var sourceFilter: CameraSource? = nil
     @State private var isFetchingOSM = false
+    @State private var isFetchingOSMHazards = false
     @State private var showFileImporter = false
     @State private var showManualAddSheet = false
     @State private var statusBanner: String?
@@ -18,10 +20,12 @@ struct RadarsHubView: View {
 
     private var filteredCameras: [SpeedCamera] {
         cameras.filter { cam in
+            if let cat = categoryFilter, cam.kind.category != cat { return false }
             if let filter = sourceFilter, cam.source != filter { return false }
             if searchText.trimmingCharacters(in: .whitespaces).isEmpty { return true }
             return cam.name.localizedCaseInsensitiveContains(searchText) ||
-                   cam.notes.localizedCaseInsensitiveContains(searchText)
+                   cam.notes.localizedCaseInsensitiveContains(searchText) ||
+                   cam.kind.displayName.localizedCaseInsensitiveContains(searchText)
         }
     }
 
@@ -60,7 +64,7 @@ struct RadarsHubView: View {
                                 .frame(maxWidth: .infinity)
                             }
                             .buttonStyle(GloveButtonStyle(background: HimaTheme.amber, foreground: .black))
-                            .disabled(appState.isSyncingUruguayRadars || isFetchingOSM)
+                            .disabled(appState.isSyncingUruguayRadars || isFetchingOSM || isFetchingOSMHazards)
 
                             if let lastSync = appState.lastUruguayRadarSyncDate {
                                 HStack(spacing: 4) {
@@ -93,7 +97,27 @@ struct RadarsHubView: View {
                                 .himaCard(cornerRadius: 14, strokeColor: HimaTheme.routeCyan.opacity(0.5))
                             }
                             .buttonStyle(.plain)
-                            .disabled(isFetchingOSM || appState.isSyncingUruguayRadars)
+                            .disabled(isFetchingOSM || isFetchingOSMHazards || appState.isSyncingUruguayRadars)
+
+                            Button {
+                                fetchOSMHazards()
+                            } label: {
+                                VStack(spacing: 4) {
+                                    if isFetchingOSMHazards {
+                                        ProgressView().tint(HimaTheme.amber)
+                                    } else {
+                                        Image(systemName: "exclamationmark.triangle.fill")
+                                    }
+                                    Text("Peligros OSM")
+                                        .font(.caption2.bold())
+                                        .lineLimit(1)
+                                }
+                                .foregroundStyle(HimaTheme.amber)
+                                .frame(maxWidth: .infinity, minHeight: 50)
+                                .himaCard(cornerRadius: 14, strokeColor: HimaTheme.amber.opacity(0.55))
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(isFetchingOSM || isFetchingOSMHazards || appState.isSyncingUruguayRadars)
 
                             Button {
                                 showFileImporter = true
@@ -229,6 +253,28 @@ struct RadarsHubView: View {
                             .tint(HimaTheme.amber)
                         }
 
+                        Toggle("Silenciar radares debajo de la máxima", isOn: Binding(
+                            get: { appState.radarEngine.config.silenceRadarVoiceBelowLimit },
+                            set: { appState.radarEngine.config.silenceRadarVoiceBelowLimit = $0 }
+                        ))
+                        .tint(HimaTheme.safeGreen)
+
+                        Toggle("Avisar peligros en la vía", isOn: Binding(
+                            get: { appState.radarEngine.config.enableRoadHazardAlerts },
+                            set: { appState.radarEngine.config.enableRoadHazardAlerts = $0 }
+                        ))
+                        .tint(HimaTheme.amber)
+
+                        Toggle("Avisar puntos de atención", isOn: Binding(
+                            get: { appState.radarEngine.config.enableAttentionPointAlerts },
+                            set: { appState.radarEngine.config.enableAttentionPointAlerts = $0 }
+                        ))
+                        .tint(HimaTheme.routeCyan)
+
+                        Text("Radares: máx. 2 avisos (lejos y cerca) solo si superás la máxima. Peligros y puntos de atención: 1 aviso breve.")
+                            .font(.caption2)
+                            .foregroundStyle(HimaTheme.textSecondary)
+
                         Toggle("Respaldo urbano Uruguay (45 km/h)", isOn: Binding(
                             get: { appState.roadSpeedService.useUruguayUrbanFallback },
                             set: { appState.roadSpeedService.useUruguayUrbanFallback = $0 }
@@ -255,7 +301,17 @@ struct RadarsHubView: View {
                     .listRowBackground(HimaTheme.bgCard)
 
                     // Cameras List
-                    Section("Base de Radares (\(filteredCameras.count))") {
+                    Section("Base de Alertas (\(filteredCameras.count))") {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 8) {
+                                categoryPill(title: "Todos", category: nil)
+                                ForEach(AlertCategory.allCases) { cat in
+                                    categoryPill(title: cat.displayName, category: cat)
+                                }
+                            }
+                        }
+                        .listRowBackground(HimaTheme.bgPrimary)
+
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: 8) {
                                 sourcePill(title: "Todos", source: nil)
@@ -288,6 +344,14 @@ struct RadarsHubView: View {
                                                 .padding(.horizontal, 6)
                                                 .padding(.vertical, 2)
                                                 .background(HimaTheme.alertRed)
+                                                .clipShape(Capsule())
+                                        } else {
+                                            Text(cam.kind.shortLabel)
+                                                .font(.caption2.bold())
+                                                .foregroundStyle(.white)
+                                                .padding(.horizontal, 6)
+                                                .padding(.vertical, 2)
+                                                .background(cam.kind.color.opacity(0.85))
                                                 .clipShape(Capsule())
                                         }
                                         Text(cam.source.displayName)
@@ -401,6 +465,29 @@ struct RadarsHubView: View {
         }
     }
 
+    private func fetchOSMHazards() {
+        let center = appState.locationEngine.currentLocation?.coordinate ?? CLLocationCoordinate2D(latitude: -34.9011, longitude: -56.1645)
+        isFetchingOSMHazards = true
+        statusBanner = nil
+        statusIsError = false
+        Task {
+            do {
+                let dtos = try await appState.overpassService.fetchRoadHazardsAndAttentionPoints(around: center, halfSpanDegrees: 0.25)
+                let tollAdded = appState.syncUruguayTollAttentionPoints()
+                let res = appState.importCameras(dtos)
+                let totalAdded = res.added + tollAdded
+                statusIsError = false
+                statusBanner = "Peligros y atención OSM: +\(totalAdded) nuevos (\(res.skipped) ya existían)."
+                appState.showToast("OSM peligros: +\(totalAdded)")
+            } catch {
+                statusIsError = true
+                statusBanner = error.localizedDescription
+                appState.showToast("Error consultando peligros OSM")
+            }
+            isFetchingOSMHazards = false
+        }
+    }
+
     private func handleFileImport(_ result: Result<[URL], Error>) {
         guard case .success(let urls) = result, let url = urls.first else { return }
         let secured = url.startAccessingSecurityScopedResource()
@@ -440,6 +527,23 @@ struct RadarsHubView: View {
         .himaCard(cornerRadius: 12)
     }
 
+    private func categoryPill(title: String, category: AlertCategory?) -> some View {
+        let active = (categoryFilter == category)
+        let activeColor = category?.color ?? HimaTheme.routeCyan
+        return Button {
+            categoryFilter = category
+        } label: {
+            Text(title)
+                .font(.caption.bold())
+                .foregroundStyle(active ? .black : HimaTheme.textPrimary)
+                .padding(.horizontal, 12)
+                .frame(height: 30)
+                .background(active ? activeColor : HimaTheme.bgElevated)
+                .clipShape(Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+
     private func sourcePill(title: String, source: CameraSource?) -> some View {
         let active = (sourceFilter == source)
         return Button {
@@ -477,13 +581,20 @@ private struct ManualCameraAddSheet: View {
                         .font(.caption.bold())
                         .foregroundStyle(HimaTheme.alertRed)
                 }
-                TextField("Nombre (ej: Radar RN 40 km 120)", text: $name)
+                TextField("Nombre (ej: Curva Ruta 8 km 102)", text: $name)
                 Picker("Tipo", selection: $kind) {
                     ForEach(CameraKind.allCases) { k in
                         Text(k.displayName).tag(k)
                     }
                 }
-                TextField("Velocidad máxima (km/h)", text: $speedLimitText)
+                .onChange(of: kind) { _, newKind in
+                    if newKind.category != .radar {
+                        speedLimitText = ""
+                    } else if speedLimitText.isEmpty {
+                        speedLimitText = "60"
+                    }
+                }
+                TextField("Velocidad máxima (km/h, opcional)", text: $speedLimitText)
                     .keyboardType(.numberPad)
                 TextField("Latitud", text: $latText)
                     .keyboardType(.numbersAndPunctuation)

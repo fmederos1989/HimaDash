@@ -39,10 +39,16 @@ actor OverpassRadarService {
         let remark: String?
     }
 
+    private struct OverpassCenter: Decodable {
+        let lat: Double
+        let lon: Double
+    }
+
     private struct OverpassElement: Decodable {
         let id: Int64
         let lat: Double?
         let lon: Double?
+        let center: OverpassCenter?
         let tags: [String: String]?
     }
 
@@ -64,6 +70,29 @@ actor OverpassRadarService {
         """
 
         return try await executeQuery(query, timeoutSeconds: 28)
+    }
+
+    func fetchRoadHazardsAndAttentionPoints(around center: CLLocationCoordinate2D, halfSpanDegrees: Double = 0.25) async throws -> [ImportedCameraDTO] {
+        let clampedSpan = min(0.45, max(0.04, halfSpanDegrees))
+        let south = max(-85.0, center.latitude - clampedSpan)
+        let north = min(85.0, center.latitude + clampedSpan)
+        let west = max(-180.0, center.longitude - clampedSpan)
+        let east = min(180.0, center.longitude + clampedSpan)
+
+        let query = """
+        [out:json][timeout:28];
+        (
+          node["traffic_calming"~"^(bump|hump|cushion|table|rumble_strip)$"](\(south),\(west),\(north),\(east));
+          node["railway"="level_crossing"](\(south),\(west),\(north),\(east));
+          node["hazard"](\(south),\(west),\(north),\(east));
+          node["barrier"="toll_booth"](\(south),\(west),\(north),\(east));
+          way["bridge"="yes"]["narrow"="yes"](\(south),\(west),\(north),\(east));
+          node["traffic_sign"~"city_limit|urban|school|animal|curve|narrow_bridge"](\(south),\(west),\(north),\(east));
+        );
+        out center;
+        """
+
+        return try await executeQuery(query, timeoutSeconds: 32)
     }
 
     func fetchAllUruguayCameras() async throws -> [ImportedCameraDTO] {
@@ -146,15 +175,68 @@ actor OverpassRadarService {
         throw OverpassError.allEndpointsFailed(lastError)
     }
 
+    static func classifyOverpassElement(tags: [String: String]) -> CameraKind? {
+        if tags["enforcement"] == "traffic_signals" {
+            return .redLightCamera
+        }
+        if tags["highway"] == "speed_camera" || tags["enforcement"] == "maxspeed" {
+            return .fixedRadar
+        }
+        if tags["railway"] == "level_crossing" {
+            return .railroadCrossing
+        }
+        if tags["barrier"] == "toll_booth" {
+            return .tollBooth
+        }
+        if let calming = tags["traffic_calming"]?.lowercased() {
+            if calming == "table" {
+                return .raisedCrosswalk
+            }
+            if ["bump", "hump", "cushion", "rumble_strip"].contains(calming) {
+                return .speedBump
+            }
+        }
+        if tags["bridge"] == "yes" && tags["narrow"] == "yes" {
+            return .narrowBridge
+        }
+        let descriptor = [tags["hazard"], tags["traffic_sign"]]
+            .compactMap { $0?.lowercased() }
+            .joined(separator: " ")
+        if !descriptor.isEmpty {
+            if descriptor.contains("curve") || descriptor.contains("bend") || descriptor.contains("hairpin") {
+                return .sharpCurve
+            }
+            if descriptor.contains("animal") || descriptor.contains("livestock") || descriptor.contains("cattle") || descriptor.contains("deer") || descriptor.contains("wildlife") {
+                return .animalCrossing
+            }
+            if descriptor.contains("narrow_bridge") || descriptor.contains("bridge") {
+                return .narrowBridge
+            }
+            if descriptor.contains("intersection") || descriptor.contains("junction") || descriptor.contains("crossroad") {
+                return .dangerousIntersection
+            }
+            if descriptor.contains("school") || descriptor.contains("children") {
+                return .schoolZone
+            }
+            if descriptor.contains("city_limit") || descriptor.contains("urban") {
+                return .urbanZone
+            }
+            if tags["hazard"] != nil {
+                return .hazard
+            }
+        }
+        return nil
+    }
+
     private static func mapElements(_ elements: [OverpassElement]) -> [ImportedCameraDTO] {
         elements.compactMap { el in
-            guard let lat = el.lat, let lon = el.lon else { return nil }
+            guard let lat = el.lat ?? el.center?.lat,
+                  let lon = el.lon ?? el.center?.lon else { return nil }
             let tags = el.tags ?? [:]
+            guard let kind = classifyOverpassElement(tags: tags) else { return nil }
 
             let speedLimit = parseMaxSpeed(tags["maxspeed"])
             let direction = parseDirection(tags["direction"])
-            let isRedLight = tags["enforcement"] == "traffic_signals"
-            let kind: CameraKind = isRedLight ? .redLightCamera : .fixedRadar
 
             let rawName = tags["name"] ?? tags["description"] ?? tags["ref"]
             let displayName: String

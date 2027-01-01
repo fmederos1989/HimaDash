@@ -12,6 +12,11 @@ struct CameraCandidate: Sendable {
     let isEnabled: Bool
 }
 
+enum RadarVoiceStage: String, Hashable, Sendable {
+    case far
+    case close
+}
+
 struct RadarEvaluationConfig: Sendable {
     var baseWarningMeters: Double = 550.0
     var imminentMeters: Double = 220.0
@@ -21,12 +26,60 @@ struct RadarEvaluationConfig: Sendable {
     var maxCameraDirectionDiffDegrees: Double = 55.0
     var routeCorridorMeters: Double = 45.0
     var passedBehindThresholdMeters: Double = 0.0
+    var silenceRadarVoiceBelowLimit: Bool = true
+    var enableRoadHazardAlerts: Bool = true
+    var enableAttentionPointAlerts: Bool = true
 }
 
 enum RadarProximityEvaluator {
     static func adaptiveWarningRadius(speedKmh: Double, baseWarningMeters: Double) -> Double {
         let speedMps = max(0, speedKmh) / 3.6
         return max(baseWarningMeters, speedMps * 24.0)
+    }
+
+    static func warningRadius(for category: AlertCategory, speedKmh: Double, baseWarningMeters: Double) -> Double {
+        let radarRadius = adaptiveWarningRadius(speedKmh: speedKmh, baseWarningMeters: baseWarningMeters)
+        let speedMps = max(0, speedKmh) / 3.6
+        switch category {
+        case .radar:
+            return radarRadius
+        case .roadHazard:
+            return min(radarRadius, max(240.0, speedMps * 13.0))
+        case .attentionPoint:
+            return min(radarRadius, max(350.0, speedMps * 16.0))
+        }
+    }
+
+    static func voiceStage(for alert: ActiveRadarAlert, config: RadarEvaluationConfig) -> RadarVoiceStage {
+        alert.distanceMeters <= config.imminentMeters ? .close : .far
+    }
+
+    static func shouldSpeakAlert(
+        _ alert: ActiveRadarAlert,
+        stage: RadarVoiceStage,
+        announcedStages: Set<RadarVoiceStage>,
+        config: RadarEvaluationConfig
+    ) -> Bool {
+        guard !announcedStages.contains(stage) else { return false }
+        switch alert.kind.category {
+        case .radar:
+            if alert.speedLimitKmh != nil && config.silenceRadarVoiceBelowLimit && !alert.isOverspeeding {
+                return false
+            }
+            return true
+        case .roadHazard:
+            return config.enableRoadHazardAlerts && announcedStages.isEmpty && alert.currentSpeedKmh >= 12.0
+        case .attentionPoint:
+            return config.enableAttentionPointAlerts && announcedStages.isEmpty && alert.currentSpeedKmh >= 12.0
+        }
+    }
+
+    private static func categoryRank(_ category: AlertCategory) -> Int {
+        switch category {
+        case .radar: return 2
+        case .roadHazard: return 1
+        case .attentionPoint: return 0
+        }
     }
 
     private static func severityRank(_ severity: AlertSeverity) -> Int {
@@ -41,8 +94,10 @@ enum RadarProximityEvaluator {
         if lhs.isOverspeeding != rhs.isOverspeeding {
             return lhs.isOverspeeding
         }
-        if lhs.kind.isEnforcedSpeedAlert != rhs.kind.isEnforcedSpeedAlert {
-            return lhs.kind.isEnforcedSpeedAlert
+        let lc = categoryRank(lhs.kind.category)
+        let rc = categoryRank(rhs.kind.category)
+        if lc != rc {
+            return lc > rc
         }
         let lRank = severityRank(lhs.severity)
         let rRank = severityRank(rhs.severity)
@@ -61,7 +116,6 @@ enum RadarProximityEvaluator {
         routeCoordinates: [CLLocationCoordinate2D] = [],
         ignoredCameraIDs: Set<UUID> = []
     ) -> (alert: ActiveRadarAlert?, nearestDistanceMeters: Double?) {
-        let warningRadius = adaptiveWarningRadius(speedKmh: riderSpeedKmh, baseWarningMeters: config.baseWarningMeters)
         let hasActiveRoute = routeCoordinates.count >= 2
         let riderRouteProgress = hasActiveRoute
             ? GeoMath.remainingDistanceAlongPolyline(from: riderLocation, polyline: routeCoordinates)
@@ -72,6 +126,9 @@ enum RadarProximityEvaluator {
         var nearestAny = Double.infinity
 
         for cam in cameras where cam.isEnabled && !ignoredCameraIDs.contains(cam.id) {
+            if cam.kind.category == .roadHazard && !config.enableRoadHazardAlerts { continue }
+            if cam.kind.category == .attentionPoint && !config.enableAttentionPointAlerts { continue }
+
             let camCoord = CLLocationCoordinate2D(latitude: cam.latitude, longitude: cam.longitude)
             let dist = GeoMath.haversineDistance(
                 lat1: riderLocation.latitude, lon1: riderLocation.longitude,
@@ -131,10 +188,15 @@ enum RadarProximityEvaluator {
             }
 
             // Track nearest qualifying radar strictly ahead in our direction
-            if dist < nearestAny {
+            if cam.kind.category == .radar && dist < nearestAny {
                 nearestAny = dist
             }
-            guard dist <= warningRadius else { continue }
+            let itemWarningRadius = warningRadius(
+                for: cam.kind.category,
+                speedKmh: riderSpeedKmh,
+                baseWarningMeters: config.baseWarningMeters
+            )
+            guard dist <= itemWarningRadius else { continue }
 
             let isOverspeed: Bool
             if let limit = cam.speedLimitKmh {
@@ -219,13 +281,19 @@ final class RadarAlertEngine: ObservableObject {
         didSet {
             UserDefaults.standard.set(config.overspeedToleranceKmh, forKey: Self.toleranceKey)
             UserDefaults.standard.set(config.baseWarningMeters, forKey: Self.warningMetersKey)
+            UserDefaults.standard.set(config.silenceRadarVoiceBelowLimit, forKey: Self.silenceBelowLimitKey)
+            UserDefaults.standard.set(config.enableRoadHazardAlerts, forKey: Self.roadHazardsEnabledKey)
+            UserDefaults.standard.set(config.enableAttentionPointAlerts, forKey: Self.attentionPointsEnabledKey)
         }
     }
 
     private static let toleranceKey = "com.himadash.radar.overspeedToleranceKmh"
     private static let warningMetersKey = "com.himadash.radar.baseWarningMeters"
+    private static let silenceBelowLimitKey = "com.himadash.radar.silenceVoiceBelowLimit"
+    private static let roadHazardsEnabledKey = "com.himadash.radar.roadHazardsEnabled"
+    private static let attentionPointsEnabledKey = "com.himadash.radar.attentionPointsEnabled"
 
-    private var announcedStages: [UUID: Set<AlertSeverity>] = [:]
+    private var announcedStages: [UUID: Set<RadarVoiceStage>] = [:]
     private var closestApproachedMeters: [UUID: Double] = [:]
     private var passedCameras: [UUID: Date] = [:]
     private var voiceService: VoiceAlertService?
@@ -241,6 +309,15 @@ final class RadarAlertEngine: ObservableObject {
         }
         if UserDefaults.standard.object(forKey: Self.warningMetersKey) != nil {
             loaded.baseWarningMeters = max(300.0, UserDefaults.standard.double(forKey: Self.warningMetersKey))
+        }
+        if UserDefaults.standard.object(forKey: Self.silenceBelowLimitKey) != nil {
+            loaded.silenceRadarVoiceBelowLimit = UserDefaults.standard.bool(forKey: Self.silenceBelowLimitKey)
+        }
+        if UserDefaults.standard.object(forKey: Self.roadHazardsEnabledKey) != nil {
+            loaded.enableRoadHazardAlerts = UserDefaults.standard.bool(forKey: Self.roadHazardsEnabledKey)
+        }
+        if UserDefaults.standard.object(forKey: Self.attentionPointsEnabledKey) != nil {
+            loaded.enableAttentionPointAlerts = UserDefaults.standard.bool(forKey: Self.attentionPointsEnabledKey)
         }
         self.config = loaded
     }
@@ -396,10 +473,21 @@ final class RadarAlertEngine: ObservableObject {
         }
 
         var stages = announcedStages[alert.cameraID] ?? []
-        if !stages.contains(alert.severity) {
-            let didAnnounce = (voiceService == nil) || (voiceService?.announceRadarAlert(alert) == true)
+        let stage = RadarProximityEvaluator.voiceStage(for: alert, config: config)
+        if RadarProximityEvaluator.shouldSpeakAlert(alert, stage: stage, announcedStages: stages, config: config) {
+            let didAnnounce = (voiceService == nil) || (voiceService?.announceRadarAlert(alert, stage: stage) == true)
             if didAnnounce {
-                stages.insert(alert.severity)
+                if alert.kind.category == .radar {
+                    stages.insert(stage)
+                    // Avoid firing .far after .close if GPS briefly bounces over imminentMeters
+                    if stage == .close {
+                        stages.insert(.far)
+                    }
+                } else {
+                    // Road hazards and attention points announce at most once per approach
+                    stages.insert(.far)
+                    stages.insert(.close)
+                }
                 announcedStages[alert.cameraID] = stages
             }
         }

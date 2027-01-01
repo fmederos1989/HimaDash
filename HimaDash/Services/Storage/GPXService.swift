@@ -231,6 +231,39 @@ enum GPXService {
 
     static func classifyCameraKind(from text: String) -> CameraKind {
         let lower = text.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil)
+        if lower.contains("paso a nivel") || lower.contains("ferrocarril") || lower.contains("level crossing") || lower.contains("via del tren") || lower.contains("tren") {
+            return .railroadCrossing
+        }
+        if lower.contains("peatonal elevado") || lower.contains("senda elevada") || lower.contains("cebra elevada") || lower.contains("raised crosswalk") || lower.contains("table") {
+            return .raisedCrosswalk
+        }
+        if lower.contains("puente estrecho") || lower.contains("puente angosto") || lower.contains("narrow bridge") {
+            return .narrowBridge
+        }
+        if lower.contains("cruce peligroso") || lower.contains("interseccion") || lower.contains("dangerous intersection") || lower.contains("crossroad") {
+            return .dangerousIntersection
+        }
+        if lower.contains("curva peligrosa") || lower.contains("curva cerrada") || lower.contains("curvas") || lower.contains("curva") || lower.contains("sharp curve") || lower.contains("hairpin") {
+            return .sharpCurve
+        }
+        if lower.contains("lomo") || lower.contains("reductor") || lower.contains("speed bump") || lower.contains("baden") {
+            return .speedBump
+        }
+        if lower.contains("cruce de animales") || lower.contains("animales") || lower.contains("ganado") || lower.contains("fauna") || lower.contains("animal crossing") {
+            return .animalCrossing
+        }
+        if lower.contains("peaje") || lower.contains("telepeaje") || lower.contains("toll") {
+            return .tollBooth
+        }
+        if lower.contains("zona escolar") || lower.contains("escuela") || lower.contains("colegio") || lower.contains("school") {
+            return .schoolZone
+        }
+        if lower.contains("zona urbana") || lower.contains("poblado") || lower.contains("urban zone") || lower.contains("city limit") {
+            return .urbanZone
+        }
+        if lower.contains("tramo") || lower.contains("velocidad promedio") || lower.contains("average speed") || lower.contains("section") {
+            return .sectionRadar
+        }
         if lower.contains("semaforo") || lower.contains("red light") || lower.contains("luz roja") {
             return .redLightCamera
         }
@@ -240,13 +273,10 @@ enum GPXService {
         if lower.contains("policia") || lower.contains("caminera") || lower.contains("control") || lower.contains("police") || lower.contains("gendarmeria") {
             return .policeControl
         }
-        if lower.contains("lomo") || lower.contains("reductor") || lower.contains("speed bump") || lower.contains("badene") {
-            return .speedBump
-        }
-        if lower.contains("peligro") || lower.contains("curva") || lower.contains("ripio") || lower.contains("bache") || lower.contains("hazard") || lower.contains("hielo") {
+        if lower.contains("peligro") || lower.contains("ripio") || lower.contains("bache") || lower.contains("pozo") || lower.contains("hazard") || lower.contains("hielo") {
             return .hazard
         }
-        if lower.contains("nafta") || lower.contains("ypf") || lower.contains("shell") || lower.contains("axion") || lower.contains("fuel") || lower.contains("combustible") {
+        if lower.contains("nafta") || lower.contains("ancap") || lower.contains("ypf") || lower.contains("shell") || lower.contains("axion") || lower.contains("fuel") || lower.contains("combustible") {
             return .fuel
         }
         return .fixedRadar

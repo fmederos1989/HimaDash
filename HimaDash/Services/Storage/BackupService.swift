@@ -16,6 +16,7 @@ struct HimaDashBackup: Codable, Sendable {
         var lastDoneDate: Date
         var dueDate: Date?
         var notes: String
+        var hasRecordedService: Bool? = nil
     }
 
     struct MaintenanceRecordDTO: Codable, Sendable {
@@ -166,7 +167,8 @@ enum BackupService {
                     lastDoneKm: $0.lastDoneKm,
                     lastDoneDate: $0.lastDoneDate,
                     dueDate: $0.dueDate,
-                    notes: $0.notes
+                    notes: $0.notes,
+                    hasRecordedService: $0.hasRecordedService
                 )
             },
             maintenanceRecords: records.map {
@@ -297,7 +299,8 @@ enum BackupService {
                 lastDoneKm: dto.lastDoneKm,
                 lastDoneDate: dto.lastDoneDate,
                 dueDate: dto.dueDate,
-                notes: dto.notes
+                notes: dto.notes,
+                hasRecordedService: dto.hasRecordedService ?? (dto.lastDoneKm > 0 || dto.dueDate != nil)
             )
             modelContext.insert(item)
             summary.maintenanceItemsAdded += 1
@@ -420,7 +423,7 @@ enum BackupService {
         try modelContext.save()
 
         if backup.odometerKm.isFinite && backup.odometerKm > 0 {
-            if backup.odometerKm > currentOdometerKm || abs(currentOdometerKm - 4218.0) < 0.01 {
+            if backup.odometerKm > currentOdometerKm || currentOdometerKm == 0 || abs(currentOdometerKm - 4218.0) < 0.01 {
                 onOdometerUpdate(backup.odometerKm)
             }
         }

@@ -49,6 +49,7 @@ final class MaintenanceItem {
     var lastDoneDate: Date
     var dueDate: Date?
     var notes: String
+    var hasRecordedService: Bool = true
 
     init(
         id: UUID = UUID(),
@@ -61,7 +62,8 @@ final class MaintenanceItem {
         lastDoneKm: Double,
         lastDoneDate: Date = Date(),
         dueDate: Date? = nil,
-        notes: String = ""
+        notes: String = "",
+        hasRecordedService: Bool = true
     ) {
         self.id = id
         self.title = title
@@ -74,6 +76,7 @@ final class MaintenanceItem {
         self.lastDoneDate = lastDoneDate
         self.dueDate = dueDate
         self.notes = notes
+        self.hasRecordedService = hasRecordedService
     }
 
     var category: MaintenanceCategory {
@@ -82,12 +85,13 @@ final class MaintenanceItem {
     }
 
     func nextDueKm() -> Double? {
-        guard intervalKm > 0 else { return nil }
+        guard hasRecordedService, intervalKm > 0 else { return nil }
         return lastDoneKm + intervalKm
     }
 
     func remainingKm(currentOdo: Double) -> Double {
-        (lastDoneKm + intervalKm) - currentOdo
+        guard hasRecordedService else { return intervalKm }
+        return (lastDoneKm + intervalKm) - currentOdo
     }
 
     func remainingDays(from now: Date = Date()) -> Int? {
@@ -98,7 +102,7 @@ final class MaintenanceItem {
     }
 
     func isOverdue(currentOdo: Double, now: Date = Date()) -> Bool {
-        if intervalKm > 0 && remainingKm(currentOdo: currentOdo) <= 0 {
+        if hasRecordedService && intervalKm > 0 && remainingKm(currentOdo: currentOdo) <= 0 {
             return true
         }
         if let days = remainingDays(from: now), days < 0 {
@@ -109,7 +113,7 @@ final class MaintenanceItem {
 
     func isDueSoon(currentOdo: Double, now: Date = Date()) -> Bool {
         if isOverdue(currentOdo: currentOdo, now: now) { return false }
-        if intervalKm > 0 && remainingKm(currentOdo: currentOdo) <= max(50, reminderLeadKm) {
+        if hasRecordedService && intervalKm > 0 && remainingKm(currentOdo: currentOdo) <= max(50, reminderLeadKm) {
             return true
         }
         if let days = remainingDays(from: now), days <= max(1, reminderLeadDays) {
@@ -119,19 +123,19 @@ final class MaintenanceItem {
     }
 
     func progressFraction(currentOdo: Double) -> Double {
-        guard intervalKm > 0 else { return 0 }
+        guard hasRecordedService, intervalKm > 0 else { return 0 }
         let used = max(0, currentOdo - lastDoneKm)
         return min(1.0, used / intervalKm)
     }
 
     static func defaultHimalayan450Items(currentOdoKm: Double) -> [MaintenanceItem] {
         [
-            MaintenanceItem(title: "Lubricar y tensar cadena", category: .chain, intervalKm: 600, reminderLeadKm: 100, lastDoneKm: max(0, currentOdoKm - 320)),
-            MaintenanceItem(title: "Cambio de aceite y filtro", category: .oil, intervalKm: 5000, reminderLeadKm: 300, lastDoneKm: max(0, currentOdoKm - 2100)),
-            MaintenanceItem(title: "Presión y desgaste de cubiertas", category: .tires, intervalKm: 1000, reminderLeadKm: 150, lastDoneKm: max(0, currentOdoKm - 450)),
-            MaintenanceItem(title: "Revisión pastillas de freno", category: .brakes, intervalKm: 5000, reminderLeadKm: 300, lastDoneKm: max(0, currentOdoKm - 2100)),
-            MaintenanceItem(title: "Service oficial Royal Enfield", category: .service, intervalKm: 10000, reminderLeadKm: 500, lastDoneKm: max(0, currentOdoKm - 4200)),
-            MaintenanceItem(title: "Vencimiento SOA / Patente", category: .documents, intervalKm: 0, intervalMonths: 12, reminderLeadKm: 0, reminderLeadDays: 30, lastDoneKm: currentOdoKm, dueDate: Calendar.current.date(byAdding: .day, value: 90, to: Date()), notes: "Recordatorio anual")
+            MaintenanceItem(title: "Lubricar y tensar cadena", category: .chain, intervalKm: 600, reminderLeadKm: 100, lastDoneKm: 0, dueDate: nil, hasRecordedService: false),
+            MaintenanceItem(title: "Cambio de aceite y filtro", category: .oil, intervalKm: 5000, reminderLeadKm: 300, lastDoneKm: 0, dueDate: nil, hasRecordedService: false),
+            MaintenanceItem(title: "Presión y desgaste de cubiertas", category: .tires, intervalKm: 1000, reminderLeadKm: 150, lastDoneKm: 0, dueDate: nil, hasRecordedService: false),
+            MaintenanceItem(title: "Revisión pastillas de freno", category: .brakes, intervalKm: 5000, reminderLeadKm: 300, lastDoneKm: 0, dueDate: nil, hasRecordedService: false),
+            MaintenanceItem(title: "Service oficial Royal Enfield", category: .service, intervalKm: 10000, reminderLeadKm: 500, lastDoneKm: 0, dueDate: nil, hasRecordedService: false),
+            MaintenanceItem(title: "Vencimiento SOA / Patente", category: .documents, intervalKm: 0, intervalMonths: 12, reminderLeadKm: 0, reminderLeadDays: 30, lastDoneKm: 0, dueDate: nil, notes: "Recordatorio anual", hasRecordedService: false)
         ]
     }
 }

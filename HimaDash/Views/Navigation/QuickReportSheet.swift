@@ -7,18 +7,24 @@ struct QuickReportSheet: View {
 
     var overrideCoordinate: CLLocationCoordinate2D? = nil
 
+    @State private var selectedCategory: AlertCategory = .radar
     @State private var selectedSpeed: Int? = 60
     @State private var customNote: String = ""
     @State private var capturedCoord: CLLocationCoordinate2D?
     @State private var capturedDir: Double?
     @State private var didSubmit = false
 
-    private let reportKinds: [CameraKind] = [
-        .fixedRadar, .mobileRadar, .policeControl,
-        .redLightCamera, .hazard, .speedBump
-    ]
+    private var speedPresets: [Int?] {
+        switch selectedCategory {
+        case .radar: return [nil, 45, 60, 75, 90, 110]
+        case .attentionPoint: return [nil, 30, 45, 60]
+        case .roadHazard: return []
+        }
+    }
 
-    private let speedPresets: [Int?] = [nil, 45, 60, 75, 90, 110]
+    private var reportKinds: [CameraKind] {
+        CameraKind.kinds(in: selectedCategory)
+    }
 
     var body: some View {
         NavigationStack {
@@ -26,45 +32,62 @@ struct QuickReportSheet: View {
                 HimaTheme.bgPrimary.ignoresSafeArea()
 
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 18) {
+                    VStack(alignment: .leading, spacing: 16) {
                         Text(overrideCoordinate != nil ? "Se guarda en el punto elegido en el mapa." : "Se guarda al instante en tu posición GPS actual.")
                             .font(.subheadline)
                             .foregroundStyle(HimaTheme.textSecondary)
 
-                        // Speed limit selector (optional)
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text("VELOCIDAD MÁXIMA (OPCIONAL)")
-                                .font(.caption.bold())
-                                .foregroundStyle(HimaTheme.textSecondary)
+                        Picker("Categoría", selection: $selectedCategory) {
+                            ForEach(AlertCategory.allCases) { cat in
+                                Text(cat.displayName).tag(cat)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                        .onChange(of: selectedCategory) { _, newCat in
+                            switch newCat {
+                            case .radar: selectedSpeed = 60
+                            case .attentionPoint: selectedSpeed = nil
+                            case .roadHazard: selectedSpeed = nil
+                            }
+                        }
 
-                            ScrollView(.horizontal, showsIndicators: false) {
-                                HStack(spacing: 8) {
-                                    ForEach(Array(speedPresets.enumerated()), id: \.offset) { _, value in
-                                        let isSelected = (selectedSpeed == value)
-                                        Button {
-                                            selectedSpeed = value
-                                        } label: {
-                                            Text(value.map { "\($0)" } ?? "N/A")
-                                                .font(.system(size: 15, weight: .bold))
-                                                .foregroundStyle(isSelected ? .black : HimaTheme.textPrimary)
-                                                .frame(minWidth: 50, minHeight: 40)
-                                                .background(isSelected ? HimaTheme.amber : HimaTheme.bgElevated)
-                                                .clipShape(Capsule())
+                        // Speed limit selector (radars and attention points)
+                        if !speedPresets.isEmpty {
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text("VELOCIDAD MÁXIMA (OPCIONAL)")
+                                    .font(.caption.bold())
+                                    .foregroundStyle(HimaTheme.textSecondary)
+
+                                ScrollView(.horizontal, showsIndicators: false) {
+                                    HStack(spacing: 8) {
+                                        ForEach(Array(speedPresets.enumerated()), id: \.offset) { _, value in
+                                            let isSelected = (selectedSpeed == value)
+                                            Button {
+                                                selectedSpeed = value
+                                            } label: {
+                                                Text(value.map { "\($0)" } ?? "N/A")
+                                                    .font(.system(size: 15, weight: .bold))
+                                                    .foregroundStyle(isSelected ? .black : HimaTheme.textPrimary)
+                                                    .frame(minWidth: 50, minHeight: 40)
+                                                    .background(isSelected ? HimaTheme.amber : HimaTheme.bgElevated)
+                                                    .clipShape(Capsule())
+                                            }
                                         }
                                     }
                                 }
                             }
                         }
 
-                        // Glove-friendly 2x3 report grid
+                        // Glove-friendly 2-column report grid
                         LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
                             ForEach(reportKinds) { kind in
                                 Button {
                                     guard !didSubmit else { return }
                                     didSubmit = true
+                                    let speedToSave = (kind.category == .radar || kind == .urbanZone || kind == .schoolZone) ? selectedSpeed : nil
                                     appState.addUserReport(
                                         kind: kind,
-                                        speedLimitKmh: kind.isEnforcedSpeedAlert ? selectedSpeed : nil,
+                                        speedLimitKmh: speedToSave,
                                         notes: customNote.trimmingCharacters(in: .whitespacesAndNewlines),
                                         coordinate: capturedCoord,
                                         directionDegrees: capturedDir
@@ -73,17 +96,19 @@ struct QuickReportSheet: View {
                                 } label: {
                                     VStack(spacing: 10) {
                                         Image(systemName: kind.systemImage)
-                                            .font(.system(size: 30, weight: .bold))
+                                            .font(.system(size: 28, weight: .bold))
                                             .foregroundStyle(.white)
-                                            .frame(width: 56, height: 56)
+                                            .frame(width: 54, height: 54)
                                             .background(kind.color)
                                             .clipShape(Circle())
                                         Text(kind.displayName)
-                                            .font(.system(size: 15, weight: .bold))
+                                            .font(.system(size: 14, weight: .bold))
                                             .foregroundStyle(HimaTheme.textPrimary)
                                             .multilineTextAlignment(.center)
+                                            .lineLimit(2)
                                     }
-                                    .frame(maxWidth: .infinity, minHeight: 120)
+                                    .padding(.horizontal, 6)
+                                    .frame(maxWidth: .infinity, minHeight: 116)
                                     .himaCard(cornerRadius: 18, strokeColor: kind.color.opacity(0.6))
                                 }
                                 .disabled(didSubmit)

@@ -4,17 +4,81 @@ import CoreLocation
 import SwiftUI
 import UIKit
 
-enum CameraKind: String, CaseIterable, Codable, Identifiable {
+enum AlertCategory: String, CaseIterable, Codable, Identifiable, Sendable {
+    case radar
+    case roadHazard
+    case attentionPoint
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .radar: return "Radares"
+        case .roadHazard: return "Peligros"
+        case .attentionPoint: return "Atención"
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .radar: return "camera.metering.spot"
+        case .roadHazard: return "exclamationmark.triangle.fill"
+        case .attentionPoint: return "info.circle.fill"
+        }
+    }
+
+    var colorHex: String {
+        switch self {
+        case .radar: return "#FF3B30"
+        case .roadHazard: return "#FF9F0A"
+        case .attentionPoint: return "#38BDF8"
+        }
+    }
+
+    var color: Color {
+        Color(hex: colorHex)
+    }
+
+    var uiColor: UIColor {
+        UIColor(hex: colorHex)
+    }
+}
+
+enum CameraKind: String, CaseIterable, Codable, Identifiable, Sendable {
     case fixedRadar
     case mobileRadar
     case sectionRadar
     case redLightCamera
     case policeControl
-    case hazard
     case speedBump
+    case sharpCurve
+    case dangerousIntersection
+    case railroadCrossing
+    case raisedCrosswalk
+    case narrowBridge
+    case hazard
+    case urbanZone
+    case animalCrossing
+    case tollBooth
+    case schoolZone
     case fuel
 
     var id: String { rawValue }
+
+    var category: AlertCategory {
+        switch self {
+        case .fixedRadar, .mobileRadar, .sectionRadar, .redLightCamera, .policeControl:
+            return .radar
+        case .speedBump, .sharpCurve, .dangerousIntersection, .railroadCrossing, .raisedCrosswalk, .narrowBridge, .hazard:
+            return .roadHazard
+        case .urbanZone, .animalCrossing, .tollBooth, .schoolZone, .fuel:
+            return .attentionPoint
+        }
+    }
+
+    static func kinds(in category: AlertCategory) -> [CameraKind] {
+        allCases.filter { $0.category == category }
+    }
 
     var displayName: String {
         switch self {
@@ -23,8 +87,17 @@ enum CameraKind: String, CaseIterable, Codable, Identifiable {
         case .sectionRadar: return "Radar de Tramo"
         case .redLightCamera: return "Fotomulta Semáforo"
         case .policeControl: return "Control Policial"
+        case .speedBump: return "Reductor de Velocidad"
+        case .sharpCurve: return "Curva Peligrosa"
+        case .dangerousIntersection: return "Cruce Peligroso"
+        case .railroadCrossing: return "Paso a Nivel"
+        case .raisedCrosswalk: return "Paso Peatonal Elevado"
+        case .narrowBridge: return "Puente Estrecho"
         case .hazard: return "Peligro / Ripio"
-        case .speedBump: return "Lomo de Burro"
+        case .urbanZone: return "Zona Urbana"
+        case .animalCrossing: return "Cruce de Animales"
+        case .tollBooth: return "Peaje"
+        case .schoolZone: return "Zona Escolar"
         case .fuel: return "Combustible"
         }
     }
@@ -36,8 +109,17 @@ enum CameraKind: String, CaseIterable, Codable, Identifiable {
         case .sectionRadar: return "TRAMO"
         case .redLightCamera: return "SEMÁF."
         case .policeControl: return "CONTROL"
-        case .hazard: return "PELIGRO"
         case .speedBump: return "LOMO"
+        case .sharpCurve: return "CURVA"
+        case .dangerousIntersection: return "CRUCE"
+        case .railroadCrossing: return "TREN"
+        case .raisedCrosswalk: return "CEBRA"
+        case .narrowBridge: return "PUENTE"
+        case .hazard: return "PELIGRO"
+        case .urbanZone: return "URBANA"
+        case .animalCrossing: return "ANIMALES"
+        case .tollBooth: return "PEAJE"
+        case .schoolZone: return "ESCUELA"
         case .fuel: return "NAFTA"
         }
     }
@@ -49,9 +131,37 @@ enum CameraKind: String, CaseIterable, Codable, Identifiable {
         case .sectionRadar: return "radar de velocidad promedio"
         case .redLightCamera: return "fotomulta de semáforo"
         case .policeControl: return "control policial"
-        case .hazard: return "peligro en el camino"
-        case .speedBump: return "lomo de burro"
+        case .speedBump: return "reductor de velocidad"
+        case .sharpCurve: return "curva peligrosa"
+        case .dangerousIntersection: return "cruce peligroso"
+        case .railroadCrossing: return "paso a nivel"
+        case .raisedCrosswalk: return "paso peatonal elevado"
+        case .narrowBridge: return "puente estrecho"
+        case .hazard: return "peligro en la vía"
+        case .urbanZone: return "zona urbana"
+        case .animalCrossing: return "cruce de animales"
+        case .tollBooth: return "peaje"
+        case .schoolZone: return "zona escolar"
         case .fuel: return "estación de combustible"
+        }
+    }
+
+    var mapBadgeGlyph: String {
+        switch self {
+        case .fixedRadar, .mobileRadar, .sectionRadar, .redLightCamera, .policeControl:
+            return "R"
+        case .speedBump, .sharpCurve, .dangerousIntersection, .railroadCrossing, .raisedCrosswalk, .narrowBridge, .hazard:
+            return "!"
+        case .urbanZone:
+            return "U"
+        case .animalCrossing:
+            return "A"
+        case .tollBooth:
+            return "P"
+        case .schoolZone:
+            return "E"
+        case .fuel:
+            return "N"
         }
     }
 
@@ -62,8 +172,17 @@ enum CameraKind: String, CaseIterable, Codable, Identifiable {
         case .sectionRadar: return "speedometer"
         case .redLightCamera: return "light.beacon.max.fill"
         case .policeControl: return "shield.lefthalf.filled"
-        case .hazard: return "exclamationmark.triangle.fill"
         case .speedBump: return "road.lanes.curved.right"
+        case .sharpCurve: return "arrow.turn.up.right"
+        case .dangerousIntersection: return "arrow.triangle.branch"
+        case .railroadCrossing: return "tram.fill"
+        case .raisedCrosswalk: return "figure.walk"
+        case .narrowBridge: return "road.lanes"
+        case .hazard: return "exclamationmark.triangle.fill"
+        case .urbanZone: return "building.2.fill"
+        case .animalCrossing: return "pawprint.fill"
+        case .tollBooth: return "creditcard.fill"
+        case .schoolZone: return "figure.2.and.child.holdinghands"
         case .fuel: return "fuelpump.fill"
         }
     }
@@ -75,8 +194,17 @@ enum CameraKind: String, CaseIterable, Codable, Identifiable {
         case .sectionRadar: return "#FF2D55"
         case .redLightCamera: return "#FF2D55"
         case .policeControl: return "#0A84FF"
-        case .hazard: return "#F5A623"
         case .speedBump: return "#FFD60A"
+        case .sharpCurve: return "#FF9F0A"
+        case .dangerousIntersection: return "#FF9F0A"
+        case .railroadCrossing: return "#FF6B00"
+        case .raisedCrosswalk: return "#FFD60A"
+        case .narrowBridge: return "#FF9F0A"
+        case .hazard: return "#F5A623"
+        case .urbanZone: return "#38BDF8"
+        case .animalCrossing: return "#A855F7"
+        case .tollBooth: return "#00D4FF"
+        case .schoolZone: return "#60A5FA"
         case .fuel: return "#30D158"
         }
     }
@@ -90,12 +218,7 @@ enum CameraKind: String, CaseIterable, Codable, Identifiable {
     }
 
     var isEnforcedSpeedAlert: Bool {
-        switch self {
-        case .fixedRadar, .mobileRadar, .sectionRadar, .redLightCamera, .policeControl:
-            return true
-        case .hazard, .speedBump, .fuel:
-            return false
-        }
+        category == .radar
     }
 }
 

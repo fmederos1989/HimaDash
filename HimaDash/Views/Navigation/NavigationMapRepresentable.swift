@@ -779,7 +779,7 @@ struct NavigationMapRepresentable: UIViewRepresentable {
                 let id = "RadarPin"
                 let view = (mapView.dequeueReusableAnnotationView(withIdentifier: id) as? MKMarkerAnnotationView) ?? MKMarkerAnnotationView(annotation: annotation, reuseIdentifier: id)
                 view.annotation = radar
-                view.clusteringIdentifier = "HimaRadarCluster"
+                view.clusteringIdentifier = "HimaCluster-\(radar.kind.category.rawValue)"
                 view.markerTintColor = radar.kind.uiColor
                 view.glyphImage = UIImage(systemName: radar.kind.systemImage)
                 view.glyphText = nil
@@ -787,7 +787,7 @@ struct NavigationMapRepresentable: UIViewRepresentable {
                     view.glyphText = "\(limit)"
                 }
                 view.canShowCallout = true
-                view.displayPriority = .defaultHigh
+                view.displayPriority = radar.kind.category == .radar ? .defaultHigh : .defaultLow
                 return view
             }
             return nil

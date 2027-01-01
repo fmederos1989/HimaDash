@@ -72,7 +72,7 @@ final class BackgroundTileMapRenderer {
     private let diskDir: URL
 
     var activeRouteCoordinates: [CLLocationCoordinate2D] = []
-    var cameraMarkers: [(coord: CLLocationCoordinate2D, limit: Int?, colorHex: String)] = []
+    var cameraMarkers: [(coord: CLLocationCoordinate2D, limit: Int?, colorHex: String, kind: CameraKind)] = []
 
     init() {
         let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first ?? FileManager.default.temporaryDirectory
@@ -746,6 +746,7 @@ final class BackgroundTileMapRenderer {
             let scale: Double
             let limit: Int?
             let colorHex: String
+            let kind: CameraKind
         }
 
         let minV = proj.nearClipV * 0.4
@@ -768,7 +769,8 @@ final class BackgroundTileMapRenderer {
                 pt: CGPoint(x: sp.x, y: sp.y),
                 scale: sp.scale,
                 limit: marker.limit,
-                colorHex: marker.colorHex
+                colorHex: marker.colorHex,
+                kind: marker.kind
             ))
         }
 
@@ -804,7 +806,7 @@ final class BackgroundTileMapRenderer {
                 height: pinR * 2
             )
 
-            if let limit = pin.limit {
+            if let limit = pin.limit, pin.kind.category == .radar {
                 // Crisp European/UY speed limit circle sign
                 ctx.setFillColor(UIColor.white.cgColor)
                 ctx.fillEllipse(in: signRect)
@@ -820,23 +822,63 @@ final class BackgroundTileMapRenderer {
                     color: .black,
                     in: ctx
                 )
+            } else if pin.kind.category == .roadHazard {
+                // Distinct upright amber/yellow warning triangle with bold black exclamation
+                drawWarningTriangle(
+                    center: signCenter,
+                    radius: pinR * 1.08,
+                    fillColor: UIColor(hex: pin.colorHex),
+                    in: ctx
+                )
             } else {
-                // Colored alert badge with white rim & crisp exclamation mark
+                // Attention point (or radar without speed limit): colored badge with crisp glyph/limit
                 ctx.setFillColor(UIColor(hex: pin.colorHex).cgColor)
                 ctx.fillEllipse(in: signRect)
                 ctx.setStrokeColor(UIColor.white.cgColor)
                 ctx.setLineWidth(max(1.6, pinR * 0.15))
                 ctx.strokeEllipse(in: signRect.insetBy(dx: 1, dy: 1))
 
+                let label = pin.limit.map { "\($0)" } ?? pin.kind.mapBadgeGlyph
                 drawCenteredLabel(
-                    "!",
+                    label,
                     center: signCenter,
-                    font: .systemFont(ofSize: max(9.0, pinR * 1.15), weight: .black),
+                    font: .systemFont(ofSize: max(8.0, pinR * (pin.limit != nil ? 0.85 : 1.05)), weight: .black),
                     color: .white,
                     in: ctx
                 )
             }
         }
+    }
+
+    private func drawWarningTriangle(center: CGPoint, radius: CGFloat, fillColor: UIColor, in ctx: CGContext) {
+        let top = CGPoint(x: center.x, y: center.y - radius * 0.96)
+        let left = CGPoint(x: center.x - radius * 0.96, y: center.y + radius * 0.72)
+        let right = CGPoint(x: center.x + radius * 0.96, y: center.y + radius * 0.72)
+        ctx.saveGState()
+        ctx.move(to: top)
+        ctx.addLine(to: right)
+        ctx.addLine(to: left)
+        ctx.closePath()
+        ctx.setFillColor(fillColor.cgColor)
+        ctx.fillPath()
+
+        ctx.move(to: top)
+        ctx.addLine(to: right)
+        ctx.addLine(to: left)
+        ctx.closePath()
+        ctx.setStrokeColor(UIColor.black.withAlphaComponent(0.85).cgColor)
+        ctx.setLineWidth(max(1.6, radius * 0.16))
+        ctx.setLineJoin(.round)
+        ctx.strokePath()
+        ctx.restore()
+
+        drawCenteredLabel(
+            "!",
+            center: CGPoint(x: center.x, y: center.y + radius * 0.18),
+            font: .systemFont(ofSize: max(8.0, radius * 0.95), weight: .black),
+            color: .black,
+            in: ctx
+        )
     }
 
     // MARK: - Upgraded Waze-Styled 2D Classic Mode
@@ -925,7 +967,7 @@ final class BackgroundTileMapRenderer {
             ctx.restoreGState()
         }
 
-        // Upright radar pins
+        // Upright radar, hazard triangle & attention pins
         for marker in cameraMarkers {
             let dist = GeoMath.haversineDistance(center, marker.coord)
             guard dist < 3200 else { continue }
@@ -940,20 +982,23 @@ final class BackgroundTileMapRenderer {
 
             let r: CGFloat = 13
             let rect = CGRect(x: px - r, y: py - r, width: r * 2, height: r * 2)
-            if let limit = marker.limit {
+            if let limit = marker.limit, marker.kind.category == .radar {
                 ctx.setFillColor(UIColor.white.cgColor)
                 ctx.fillEllipse(in: rect)
                 ctx.setStrokeColor(HimaTheme.uiAlertRed.cgColor)
                 ctx.setLineWidth(2.8)
                 ctx.strokeEllipse(in: rect.insetBy(dx: 1.4, dy: 1.4))
                 drawCenteredLabel("\(limit)", center: CGPoint(x: px, y: py), font: .monospacedDigitSystemFont(ofSize: 11, weight: .black), color: .black, in: ctx)
+            } else if marker.kind.category == .roadHazard {
+                drawWarningTriangle(center: CGPoint(x: px, y: py), radius: r * 1.05, fillColor: UIColor(hex: marker.colorHex), in: ctx)
             } else {
                 ctx.setFillColor(UIColor(hex: marker.colorHex).cgColor)
                 ctx.fillEllipse(in: rect)
                 ctx.setStrokeColor(UIColor.white.cgColor)
                 ctx.setLineWidth(2)
                 ctx.strokeEllipse(in: rect.insetBy(dx: 1, dy: 1))
-                drawCenteredLabel("!", center: CGPoint(x: px, y: py), font: .systemFont(ofSize: 13, weight: .black), color: .white, in: ctx)
+                let glyph = marker.limit.map { "\($0)" } ?? marker.kind.mapBadgeGlyph
+                drawCenteredLabel(glyph, center: CGPoint(x: px, y: py), font: .systemFont(ofSize: marker.limit != nil ? 10 : 12, weight: .black), color: .white, in: ctx)
             }
         }
 
