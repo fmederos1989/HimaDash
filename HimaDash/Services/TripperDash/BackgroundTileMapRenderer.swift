@@ -870,7 +870,7 @@ final class BackgroundTileMapRenderer {
         ctx.setLineWidth(max(1.6, radius * 0.16))
         ctx.setLineJoin(.round)
         ctx.strokePath()
-        ctx.restore()
+        ctx.restoreGState()
 
         drawCenteredLabel(
             "!",
