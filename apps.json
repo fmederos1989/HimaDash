@@ -21,12 +21,22 @@
       "iconURL": "https://raw.githubusercontent.com/fmederos1989/HimaDash/main/HimaDash/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png",
       "tintColor": "#D9A441",
       "category": "utilities",
-      "version": "1.0.31",
-      "versionDate": "2026-12-31T11:45:52Z",
-      "versionDescription": "- Fix landscape HUD layout, remove music bar, boost voice volume and upgrade TTS prompts\n- Fix AppUpdateService actor isolation and VoiceSearchService Bluetooth warning\n- Fix tuple element labels and atomic write type in RouteRecorderService\n- Add All-Uruguay radar sync (MTOP WFS + IM Montevideo + OSM) and full 308-point offline UY pack [skip ci]\n- Add Mi Hima maintenance system and 7 riding/safety upgrades [skip ci]\n- Fix iPhone rider arrow heading resolution and map camera sync\n- Fix audio, navigation, radar, sideload update, and real native TFT simulator\n- Add SideStore/AltStore auto-update source, GitHub Releases publishing, and in-app updater",
-      "downloadURL": "https://github.com/fmederos1989/HimaDash/releases/download/v1.0.31/HimaDash-1.0.31.ipa",
-      "size": 2245829,
+      "version": "1.0.32",
+      "versionDate": "2027-01-01T20:53:55Z",
+      "versionDescription": "- Add Waze-style 3D perspective motorcycle map engine and cockpit visual overhaul\n- Fix landscape HUD layout, remove music bar, boost voice volume and upgrade TTS prompts\n- Fix AppUpdateService actor isolation and VoiceSearchService Bluetooth warning\n- Fix tuple element labels and atomic write type in RouteRecorderService\n- Add All-Uruguay radar sync (MTOP WFS + IM Montevideo + OSM) and full 308-point offline UY pack [skip ci]\n- Add Mi Hima maintenance system and 7 riding/safety upgrades [skip ci]\n- Fix iPhone rider arrow heading resolution and map camera sync\n- Fix audio, navigation, radar, sideload update, and real native TFT simulator",
+      "downloadURL": "https://github.com/fmederos1989/HimaDash/releases/download/v1.0.32/HimaDash-1.0.32.ipa",
+      "size": 2274117,
       "versions": [
+        {
+          "version": "1.0.32",
+          "buildVersion": "32",
+          "date": "2027-01-01T20:53:55Z",
+          "localizedDescription": "- Add Waze-style 3D perspective motorcycle map engine and cockpit visual overhaul\n- Fix landscape HUD layout, remove music bar, boost voice volume and upgrade TTS prompts\n- Fix AppUpdateService actor isolation and VoiceSearchService Bluetooth warning\n- Fix tuple element labels and atomic write type in RouteRecorderService\n- Add All-Uruguay radar sync (MTOP WFS + IM Montevideo + OSM) and full 308-point offline UY pack [skip ci]\n- Add Mi Hima maintenance system and 7 riding/safety upgrades [skip ci]\n- Fix iPhone rider arrow heading resolution and map camera sync\n- Fix audio, navigation, radar, sideload update, and real native TFT simulator",
+          "downloadURL": "https://github.com/fmederos1989/HimaDash/releases/download/v1.0.32/HimaDash-1.0.32.ipa",
+          "size": 2274117,
+          "sha256": "5d55e943bfd15d5f30419c01dfa04fe4ecd460383e054eb50827841de2fd687f",
+          "minOSVersion": "17.0"
+        },
         {
           "version": "1.0.31",
           "buildVersion": "31",
@@ -73,6 +83,17 @@
     }
   ],
   "news": [
+    {
+      "title": "HimaDash 1.0.32",
+      "identifier": "himadash-1.0.32-b32",
+      "caption": "Add Waze-style 3D perspective motorcycle map engine and cockpit visual overhaul",
+      "date": "2027-01-01T20:53:55Z",
+      "tintColor": "#D9A441",
+      "imageURL": "https://raw.githubusercontent.com/fmederos1989/HimaDash/main/HimaDash/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png",
+      "notify": true,
+      "url": "https://github.com/fmederos1989/HimaDash/releases/tag/v1.0.32",
+      "appID": "com.himadash.app"
+    },
     {
       "title": "HimaDash 1.0.31",
       "identifier": "himadash-1.0.31-b31",
