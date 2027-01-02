@@ -233,8 +233,9 @@ final class RideRoute {
         let maxDist = totalDist - safeEnd
         guard maxDist > safeStart else { return nil }
 
+        let epsilon = 1e-6
         var kept: [TrackPoint] = []
-        for i in 0..<points.count where cumDist[i] >= safeStart && cumDist[i] <= maxDist {
+        for i in 0..<points.count where cumDist[i] >= safeStart - epsilon && cumDist[i] <= maxDist + epsilon {
             kept.append(points[i])
         }
         guard kept.count >= 2 else { return nil }
