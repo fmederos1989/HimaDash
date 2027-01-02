@@ -314,4 +314,64 @@ enum GeoMath {
         defer { etaLock.unlock() }
         return etaFormatter.string(from: arrival)
     }
+
+    struct CurvinessMetrics: Equatable, Sendable {
+        let degreesPerKm: Double
+        let ratingLabel: String
+        let isCurvy: Bool
+    }
+
+    static func computeCurviness(along coords: [CLLocationCoordinate2D]) -> CurvinessMetrics {
+        guard coords.count >= 3 else {
+            return CurvinessMetrics(degreesPerKm: 0, ratingLabel: "Directa", isCurvy: false)
+        }
+        var sampled: [CLLocationCoordinate2D] = [coords[0]]
+        var totalMeters = 0.0
+        for i in 1..<coords.count {
+            let prev = coords[i - 1]
+            let curr = coords[i]
+            let step = haversineDistance(prev, curr)
+            guard step.isFinite else { continue }
+            totalMeters += step
+            if haversineDistance(sampled[sampled.count - 1], curr) >= 25.0 {
+                sampled.append(curr)
+            }
+        }
+        if let last = coords.last, haversineDistance(sampled[sampled.count - 1], last) > 1.0 {
+            sampled.append(last)
+        }
+
+        let totalKm = totalMeters / 1000.0
+        guard totalKm >= 0.3, sampled.count >= 3 else {
+            return CurvinessMetrics(degreesPerKm: 0, ratingLabel: "Directa", isCurvy: false)
+        }
+
+        var totalTurnDegrees = 0.0
+        for i in 1..<(sampled.count - 1) {
+            let a = sampled[i - 1]
+            let b = sampled[i]
+            let c = sampled[i + 1]
+            if haversineDistance(a, b) >= 20.0 && haversineDistance(b, c) >= 20.0 {
+                let b1 = bearingDegrees(from: a, to: b)
+                let b2 = bearingDegrees(from: b, to: c)
+                let turn = angularDifference(b1, b2)
+                if (8.0...160.0).contains(turn) {
+                    totalTurnDegrees += turn
+                }
+            }
+        }
+
+        let degPerKm = totalTurnDegrees / totalKm
+        let label: String
+        if degPerKm >= 110.0 {
+            label = "Muy curva"
+        } else if degPerKm >= 55.0 {
+            label = "Curvas"
+        } else if degPerKm >= 25.0 {
+            label = "Mixta"
+        } else {
+            label = "Directa"
+        }
+        return CurvinessMetrics(degreesPerKm: degPerKm, ratingLabel: label, isCurvy: degPerKm >= 55.0)
+    }
 }

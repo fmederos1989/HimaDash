@@ -2,6 +2,7 @@ import Foundation
 import SwiftData
 import SwiftUI
 import CoreLocation
+import Combine
 
 enum MaintenanceCategory: String, CaseIterable, Codable, Identifiable {
     case chain
@@ -376,5 +377,262 @@ enum GarageStats {
             averageKmPerLiter: summary.averageKmPerLiter,
             hasFuelBaseline: true
         )
+    }
+
+    struct TotalCostSummary: Sendable {
+        let fuelSpend: Double
+        let maintenanceSpend: Double
+        let totalSpend: Double
+        let trackedKm: Double
+        let totalCostPerKm: Double
+        let fuelShareFraction: Double
+        let maintenanceShareFraction: Double
+    }
+
+    static func computeTotalCostSummary(
+        fuelLogs: [FuelLogEntry],
+        maintenanceRecords: [MaintenanceRecord],
+        currentOdometerKm: Double,
+        recordedRoutesKm: Double
+    ) -> TotalCostSummary {
+        let fuelSpend = fuelLogs.reduce(0.0) { $0 + max(0.0, $1.priceTotal) }
+        let maintenanceSpend = maintenanceRecords.reduce(0.0) { $0 + max(0.0, $1.cost) }
+        let totalSpend = fuelSpend + maintenanceSpend
+
+        var odoReadings: [Double] = fuelLogs.map(\.odometerKm).filter { $0.isFinite && $0 > 0 }
+        odoReadings.append(contentsOf: maintenanceRecords.map(\.odometerKm).filter { $0.isFinite && $0 > 0 })
+        if currentOdometerKm.isFinite && currentOdometerKm > 0 {
+            odoReadings.append(currentOdometerKm)
+        }
+
+        let odoSpan: Double
+        if odoReadings.count >= 2, let minOdo = odoReadings.min(), let maxOdo = odoReadings.max(), (maxOdo - minOdo) >= 10 {
+            odoSpan = maxOdo - minOdo
+        } else {
+            odoSpan = 0
+        }
+
+        let safeRoutesKm = (recordedRoutesKm.isFinite && recordedRoutesKm > 0) ? recordedRoutesKm : 0
+        let trackedKm: Double
+        if max(odoSpan, safeRoutesKm) >= 10 {
+            trackedKm = max(odoSpan, safeRoutesKm)
+        } else if currentOdometerKm.isFinite && currentOdometerKm >= 50 {
+            trackedKm = currentOdometerKm
+        } else {
+            trackedKm = 0
+        }
+
+        let totalCostPerKm = trackedKm > 0 ? totalSpend / trackedKm : 0
+        let fuelShare = totalSpend > 0 ? fuelSpend / totalSpend : 0
+        let maintShare = totalSpend > 0 ? maintenanceSpend / totalSpend : 0
+
+        return TotalCostSummary(
+            fuelSpend: fuelSpend,
+            maintenanceSpend: maintenanceSpend,
+            totalSpend: totalSpend,
+            trackedKm: trackedKm,
+            totalCostPerKm: totalCostPerKm,
+            fuelShareFraction: fuelShare,
+            maintenanceShareFraction: maintShare
+        )
+    }
+}
+
+struct ParkedBikeLocation: Codable, Equatable, Sendable {
+    var latitude: Double
+    var longitude: Double
+    var savedAt: Date
+    var note: String
+    var photoFileName: String?
+    var isAutomatic: Bool
+
+    var coordinate: CLLocationCoordinate2D {
+        CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
+    }
+
+    private static let storageKey = "com.himadash.parkedBikeLocation.v1"
+
+    private static var directoryURL: URL {
+        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        let dir = docs.appendingPathComponent("ParkedBike", isDirectory: true)
+        if !FileManager.default.fileExists(atPath: dir.path) {
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        }
+        return dir
+    }
+
+    static func load() -> ParkedBikeLocation? {
+        guard let data = UserDefaults.standard.data(forKey: storageKey),
+              let decoded = try? JSONDecoder().decode(ParkedBikeLocation.self, from: data),
+              decoded.latitude.isFinite, decoded.longitude.isFinite else {
+            return nil
+        }
+        return decoded
+    }
+
+    static func save(_ location: ParkedBikeLocation) {
+        if let data = try? JSONEncoder().encode(location) {
+            UserDefaults.standard.set(data, forKey: storageKey)
+        }
+    }
+
+    static func clear() {
+        if let existing = load() {
+            deletePhoto(named: existing.photoFileName)
+        }
+        UserDefaults.standard.removeObject(forKey: storageKey)
+    }
+
+    static func photoURL(for fileName: String) -> URL {
+        directoryURL.appendingPathComponent(fileName)
+    }
+
+    static func savePhotoData(_ data: Data) -> String? {
+        let name = "parked_\(UUID().uuidString).jpg"
+        let url = photoURL(for: name)
+        do {
+            try data.write(to: url, options: .atomic)
+            return name
+        } catch {
+            return nil
+        }
+    }
+
+    static func deletePhoto(named fileName: String?) {
+        guard let fileName, !fileName.isEmpty else { return }
+        try? FileManager.default.removeItem(at: photoURL(for: fileName))
+    }
+}
+
+enum BikeDocumentKind: String, CaseIterable, Codable, Identifiable, Sendable {
+    case soa
+    case registration
+    case license
+    case insurance
+    case serviceBook
+    case other
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .soa: return "SOA"
+        case .registration: return "Libreta de propiedad"
+        case .license: return "Licencia de conducir"
+        case .insurance: return "Póliza / Seguro"
+        case .serviceBook: return "Service / Garantía"
+        case .other: return "Otro"
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .soa: return "shield.checkered"
+        case .registration: return "doc.text.fill"
+        case .license: return "person.text.rectangle.fill"
+        case .insurance: return "cross.case.fill"
+        case .serviceBook: return "wrench.and.screwdriver.fill"
+        case .other: return "folder.fill"
+        }
+    }
+}
+
+struct BikeDocumentEntry: Identifiable, Codable, Equatable, Sendable {
+    let id: UUID
+    var title: String
+    var kind: BikeDocumentKind
+    var fileName: String
+    var isPDF: Bool
+    var addedAt: Date
+    var notes: String
+}
+
+@MainActor
+final class BikeDocumentVault: ObservableObject {
+    private static let assistNameKey = "com.himadash.vault.assistName"
+    private static let assistPhoneKey = "com.himadash.vault.assistPhone"
+
+    @Published var documents: [BikeDocumentEntry] = []
+    @Published var roadsideAssistanceName: String {
+        didSet { UserDefaults.standard.set(roadsideAssistanceName, forKey: Self.assistNameKey) }
+    }
+    @Published var roadsideAssistancePhone: String {
+        didSet { UserDefaults.standard.set(roadsideAssistancePhone, forKey: Self.assistPhoneKey) }
+    }
+
+    private var directoryURL: URL {
+        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        let dir = docs.appendingPathComponent("BikeDocuments", isDirectory: true)
+        if !FileManager.default.fileExists(atPath: dir.path) {
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        }
+        return dir
+    }
+
+    private var indexURL: URL {
+        directoryURL.appendingPathComponent("index.json")
+    }
+
+    init() {
+        self.roadsideAssistanceName = UserDefaults.standard.string(forKey: Self.assistNameKey) ?? "Auxilio / Seguro"
+        self.roadsideAssistancePhone = UserDefaults.standard.string(forKey: Self.assistPhoneKey) ?? ""
+        loadIndex()
+    }
+
+    var callAssistanceURL: URL? {
+        let cleaned = roadsideAssistancePhone.filter { $0.isNumber || $0 == "+" }
+        guard !cleaned.isEmpty else { return nil }
+        return URL(string: "tel://\(cleaned)")
+    }
+
+    func fileURL(for doc: BikeDocumentEntry) -> URL {
+        directoryURL.appendingPathComponent(doc.fileName)
+    }
+
+    @discardableResult
+    func addDocument(title: String, kind: BikeDocumentKind, data: Data, isPDF: Bool, notes: String = "") -> Bool {
+        guard !data.isEmpty else { return false }
+        let ext = isPDF ? "pdf" : "jpg"
+        let id = UUID()
+        let fileName = "\(id.uuidString).\(ext)"
+        let url = directoryURL.appendingPathComponent(fileName)
+        do {
+            try data.write(to: url, options: .atomic)
+            let cleanTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+            let entry = BikeDocumentEntry(
+                id: id,
+                title: cleanTitle.isEmpty ? kind.displayName : cleanTitle,
+                kind: kind,
+                fileName: fileName,
+                isPDF: isPDF,
+                addedAt: Date(),
+                notes: notes.trimmingCharacters(in: .whitespacesAndNewlines)
+            )
+            documents.insert(entry, at: 0)
+            saveIndex()
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    func deleteDocument(_ doc: BikeDocumentEntry) {
+        try? FileManager.default.removeItem(at: fileURL(for: doc))
+        documents.removeAll { $0.id == doc.id }
+        saveIndex()
+    }
+
+    private func loadIndex() {
+        guard let data = try? Data(contentsOf: indexURL),
+              let decoded = try? JSONDecoder().decode([BikeDocumentEntry].self, from: data) else {
+            documents = []
+            return
+        }
+        documents = decoded
+    }
+
+    private func saveIndex() {
+        guard let data = try? JSONEncoder().encode(documents) else { return }
+        try? data.write(to: indexURL, options: .atomic)
     }
 }

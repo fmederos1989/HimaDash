@@ -42,11 +42,13 @@ final class AppState: ObservableObject {
     let tollMonitor = TollAlertMonitor()
     let maintenanceNotificationService = MaintenanceNotificationService()
     let voiceSearchService = VoiceSearchService()
+    let documentVault = BikeDocumentVault()
 
     @Published var selectedTab: Int = 0
     @Published var showQuickReportSheet: Bool = false
     @Published var quickReportOverrideCoordinate: CLLocationCoordinate2D?
     @Published var pendingIncomingFile: PendingIncomingFile?
+    @Published var parkedBikeLocation: ParkedBikeLocation? = ParkedBikeLocation.load()
     @Published var isPocketModeActive: Bool = false
     @Published var isPreparingOffline: Bool = false
     @Published var offlinePrepStatus: String?
@@ -105,6 +107,7 @@ final class AppState: ObservableObject {
         tollMonitor.objectWillChange.sink { _ in forward() }.store(in: &cancellables)
         maintenanceNotificationService.objectWillChange.sink { _ in forward() }.store(in: &cancellables)
         voiceSearchService.objectWillChange.sink { _ in forward() }.store(in: &cancellables)
+        documentVault.objectWillChange.sink { _ in forward() }.store(in: &cancellables)
 
         // Forward ONLY non-frame tripperManager properties so video/preview ticks never stall map gestures.
         tripperManager.$connectionState.dropFirst().sink { _ in forward() }.store(in: &cancellables)
@@ -196,6 +199,9 @@ final class AppState: ObservableObject {
             if km.isFinite && km > 0 {
                 self.motorcycleOdometerKm += km
             }
+            if let lastPt = saved.decodeTrackPoints().last {
+                self.saveParkedBike(coordinate: lastPt.clCoordinate, note: "Fin de \(saved.name)", automatic: true)
+            }
             self.syncRideTelemetryNeed()
         }
         safetyService.onSpeakAlert = { [weak self] msg in
@@ -216,6 +222,24 @@ final class AppState: ObservableObject {
             self.locationEngine.isNavigationActive = isNav
             if isNav {
                 self.locationEngine.alignHeadingToRouteIfStationary(self.navigationEngine.activeRouteCoordinates)
+                if let origin = self.locationEngine.currentLocation?.coordinate,
+                   self.navigationEngine.activeRouteCoordinates.count >= 2 {
+                    let routeCoords = self.navigationEngine.activeRouteCoordinates
+                    let cams = self.allCamerasSnapshot()
+                    Task { [weak self] in
+                        guard let self else { return }
+                        await self.navigationEngine.refreshFuelStopsAlongRoute(
+                            coords: routeCoords,
+                            from: origin,
+                            knownFuelCameras: cams
+                        )
+                        self.checkLowFuelReserveIfNeeded(forceRouteCheck: true)
+                    }
+                } else {
+                    self.checkLowFuelReserveIfNeeded(forceRouteCheck: true)
+                }
+            } else {
+                self.weatherService.clearRouteWeather()
             }
         }.store(in: &cancellables)
         navigationEngine.$routeGeneration.dropFirst().sink { [weak self] _ in
@@ -333,6 +357,14 @@ final class AppState: ObservableObject {
                 self.locationEngine.stopSimulation()
                 self.voiceService.speak("Recorrido cancelado.", force: true)
                 self.showToast("Recorrido cancelado desde el manillar")
+            }
+        }
+
+        tripperManager.onProjectionEnded = { [weak self] in
+            guard let self else { return }
+            if let coord = self.locationEngine.currentLocation?.coordinate {
+                self.saveParkedBike(coordinate: coord, note: "Al desconectar Tripper Dash", automatic: true)
+                self.showToast("Ubicación de moto estacionada guardada")
             }
         }
 
@@ -759,31 +791,105 @@ final class AppState: ObservableObject {
         return GarageStats.remainingTankStatus(currentOdometerKm: liveOdometerKm, entries: entries)
     }
 
-    private func checkLowFuelReserveIfNeeded() {
+    func saveParkedBike(
+        coordinate: CLLocationCoordinate2D? = nil,
+        note: String = "",
+        photoData: Data? = nil,
+        automatic: Bool = false
+    ) {
+        guard let coord = coordinate ?? locationEngine.currentLocation?.coordinate,
+              coord.latitude.isFinite, coord.longitude.isFinite else {
+            if !automatic {
+                showToast("Esperando señal GPS para guardar ubicación")
+            }
+            return
+        }
+        var photoName = parkedBikeLocation?.photoFileName
+        if let photoData {
+            ParkedBikeLocation.deletePhoto(named: photoName)
+            photoName = ParkedBikeLocation.savePhotoData(photoData)
+        } else if !automatic && coordinate == nil {
+            ParkedBikeLocation.deletePhoto(named: photoName)
+            photoName = nil
+        }
+        let cleanNote = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        let saved = ParkedBikeLocation(
+            latitude: coord.latitude,
+            longitude: coord.longitude,
+            savedAt: Date(),
+            note: cleanNote,
+            photoFileName: photoName,
+            isAutomatic: automatic
+        )
+        ParkedBikeLocation.save(saved)
+        parkedBikeLocation = saved
+    }
+
+    func clearParkedBike() {
+        ParkedBikeLocation.clear()
+        parkedBikeLocation = nil
+        showToast("Pin de estacionamiento borrado")
+    }
+
+    func markActiveAlertGone(_ alert: ActiveRadarAlert) {
+        radarEngine.dismissCameraForSession(id: alert.cameraID)
+        if let cam = cachedCameras.first(where: { $0.id == alert.cameraID }) {
+            let canDisablePersistently = cam.source == .userReport ||
+                cam.kind == .mobileRadar ||
+                cam.kind == .policeControl ||
+                cam.kind == .hazard
+            if canDisablePersistently {
+                cam.isEnabled = false
+                try? modelContext?.save()
+                refreshCameraCache()
+                showToast("\(alert.kind.displayName) marcado como 'ya no está'")
+                return
+            }
+        }
+        showToast("Alerta silenciada en este viaje")
+    }
+
+    private func checkLowFuelReserveIfNeeded(forceRouteCheck: Bool = false) {
         guard navigationEngine.isNavigating || recorder.isRecording else { return }
         let now = Date()
         let odo = liveOdometerKm
         let movedEnough = lastLowFuelCheckOdoKm < 0 || abs(odo - lastLowFuelCheckOdoKm) >= 0.5
-        guard movedEnough || now.timeIntervalSince(lastLowFuelCheckAt) >= 30.0 else { return }
+        guard forceRouteCheck || movedEnough || now.timeIntervalSince(lastLowFuelCheckAt) >= 30.0 else { return }
         lastLowFuelCheckAt = now
         lastLowFuelCheckOdoKm = odo
 
         let status = currentTankRangeStatus()
         guard status.hasFuelBaseline else { return }
-        if status.estimatedRemainingKm >= 80.0 {
+        let routeShortfall = navigationEngine.isNavigating && RouteFuelAdvisor.needsFuelForRoute(
+            remainingRangeKm: status.estimatedRemainingKm,
+            routeDistanceMeters: navigationEngine.remainingDistanceMeters,
+            hasFuelBaseline: true
+        )
+        if status.estimatedRemainingKm >= 80.0 && !routeShortfall {
             hasSpokenLowFuelAlertThisRide = false
             return
         }
-        if status.estimatedRemainingKm > 0 && status.estimatedRemainingKm <= 60.0 && !hasSpokenLowFuelAlertThisRide {
+        if status.estimatedRemainingKm > 0 && (status.estimatedRemainingKm <= 60.0 || routeShortfall) && !hasSpokenLowFuelAlertThisRide {
             hasSpokenLowFuelAlertThisRide = true
             let km = Int(status.estimatedRemainingKm.rounded())
-            showToast("Reserva estimada: ~\(km) km")
-            voiceService.speak(
-                "Atención, te quedan aproximadamente \(km) kilómetros de autonomía en el tanque.",
-                force: false,
-                minCooldown: 8.0,
-                priority: .high
-            )
+            if let nextStop = navigationEngine.fuelStopsOnRoute.first {
+                let aheadText = VoiceAlertService.formatSpokenDistance(nextStop.distanceAheadMeters)
+                showToast("Autonomía ~\(km) km • Próx. \(nextStop.name) en \(GeoMath.formatDistanceCompact(nextStop.distanceAheadMeters))")
+                voiceService.speak(
+                    "Atención, tu autonomía estimada es de \(km) kilómetros. Próxima estación \(nextStop.name) en \(aheadText).",
+                    force: false,
+                    minCooldown: 8.0,
+                    priority: .high
+                )
+            } else {
+                showToast(routeShortfall ? "No llegás con nafta • ~\(km) km rest." : "Reserva estimada: ~\(km) km")
+                voiceService.speak(
+                    "Atención, te quedan aproximadamente \(km) kilómetros de autonomía en el tanque.",
+                    force: false,
+                    minCooldown: 8.0,
+                    priority: .high
+                )
+            }
         }
     }
 

@@ -684,4 +684,166 @@ final class NewFeaturesTests: XCTestCase {
             XCTAssertFalse(item.isDueSoon(currentOdo: 25000))
         }
     }
+
+    func testTripperMatchesMotoNetworkSSIDAndSubnet() {
+        XCTAssertTrue(TripperDashManager.matchesMotoNetwork(localIP: "192.168.1.42", dashIP: "192.168.1.1", detectedSSID: "RE_731W_240923", configuredSSID: ""))
+        XCTAssertTrue(TripperDashManager.matchesMotoNetwork(localIP: "192.168.0.10", dashIP: "192.168.1.1", detectedSSID: "MyMotoNet", configuredSSID: "mymotonet"))
+        XCTAssertFalse(TripperDashManager.matchesMotoNetwork(localIP: "192.168.1.42", dashIP: "192.168.1.1", detectedSSID: "MiCasaWiFi", configuredSSID: "RE_731W_240923"))
+        XCTAssertTrue(TripperDashManager.matchesMotoNetwork(localIP: "192.168.1.42", dashIP: "192.168.1.1", detectedSSID: nil, configuredSSID: ""))
+        XCTAssertFalse(TripperDashManager.matchesMotoNetwork(localIP: "10.0.0.5", dashIP: "192.168.1.1", detectedSSID: nil, configuredSSID: ""))
+    }
+
+    func testTripperDashConfigAutoSaveParkingBackwardCompatibility() throws {
+        let legacyJSON = #"{"dashSSID":"RE_OLD","targetFPS":4}"#.data(using: .utf8)!
+        let decoded = try JSONDecoder().decode(TripperDashConfig.self, from: legacyJSON)
+        XCTAssertTrue(decoded.autoSaveParkingOnDisconnect)
+
+        var cfg = TripperDashConfig()
+        cfg.autoSaveParkingOnDisconnect = false
+        let roundTrip = try JSONDecoder().decode(TripperDashConfig.self, from: try JSONEncoder().encode(cfg))
+        XCTAssertFalse(roundTrip.autoSaveParkingOnDisconnect)
+    }
+
+    func testRouteFuelAdvisorDetectsShortfallAndFiltersOnRouteStops() {
+        XCTAssertTrue(RouteFuelAdvisor.needsFuelForRoute(remainingRangeKm: 120, routeDistanceMeters: 110_000, hasFuelBaseline: true))
+        XCTAssertFalse(RouteFuelAdvisor.needsFuelForRoute(remainingRangeKm: 200, routeDistanceMeters: 110_000, hasFuelBaseline: true))
+        XCTAssertFalse(RouteFuelAdvisor.needsFuelForRoute(remainingRangeKm: 20, routeDistanceMeters: 110_000, hasFuelBaseline: false))
+
+        let start = CLLocationCoordinate2D(latitude: -34.9000, longitude: -56.1600)
+        let mid = GeoMath.offsetCoordinate(from: start, distanceMeters: 5000, bearingDegrees: 90)
+        let end = GeoMath.offsetCoordinate(from: start, distanceMeters: 10_000, bearingDegrees: 90)
+        let stopOnRoute = GeoMath.offsetCoordinate(from: start, distanceMeters: 4000, bearingDegrees: 90)
+        let stopFarOff = GeoMath.offsetCoordinate(from: mid, distanceMeters: 4000, bearingDegrees: 0)
+        let stopLater = GeoMath.offsetCoordinate(from: start, distanceMeters: 7000, bearingDegrees: 90)
+
+        let selected = RouteFuelAdvisor.selectFuelStopsAlongRoute(
+            candidates: [
+                ("ANCAP Lejos", stopLater),
+                ("ANCAP Ruta", stopOnRoute),
+                ("ANCAP Desvío", stopFarOff)
+            ],
+            routeCoordinates: [start, mid, end],
+            riderCoordinate: start
+        )
+        XCTAssertEqual(selected.count, 2)
+        XCTAssertEqual(selected[0].name, "ANCAP Ruta")
+        XCTAssertEqual(selected[1].name, "ANCAP Lejos")
+    }
+
+    func testWeatherCrosswindAndCheckpointSampling() {
+        XCTAssertEqual(WeatherService.computeCrosswindKmh(windSpeedKmh: 40, windDirectionDegrees: 90, roadBearingDegrees: 0), 40, accuracy: 0.2)
+        XCTAssertEqual(WeatherService.computeCrosswindKmh(windSpeedKmh: 40, windDirectionDegrees: 180, roadBearingDegrees: 0), 0, accuracy: 0.2)
+
+        let origin = CLLocationCoordinate2D(latitude: -34.9000, longitude: -56.1600)
+        let farEnd = GeoMath.offsetCoordinate(from: origin, distanceMeters: 100_000, bearingDegrees: 90)
+        let now = Date(timeIntervalSince1970: 1_767_360_000)
+        let samples = WeatherService.sampleRouteCheckpoints(coords: [origin, farEnd], totalDurationSeconds: 5400, departureDate: now)
+        XCTAssertEqual(samples.count, 4)
+        XCTAssertEqual(samples.last?.label, "Destino")
+        XCTAssertGreaterThan(samples[1].eta, samples[0].eta)
+    }
+
+    func testCurvinessScorerDistinguishesStraightVsCurvyPolyline() {
+        let start = CLLocationCoordinate2D(latitude: -34.5000, longitude: -55.2000)
+        var straight: [CLLocationCoordinate2D] = [start]
+        var curvy: [CLLocationCoordinate2D] = [start]
+        for i in 1...12 {
+            straight.append(GeoMath.offsetCoordinate(from: straight[i - 1], distanceMeters: 180, bearingDegrees: 0))
+            let bearing: Double = (i % 2 == 0) ? 55 : -55
+            curvy.append(GeoMath.offsetCoordinate(from: curvy[i - 1], distanceMeters: 180, bearingDegrees: bearing))
+        }
+        let straightMetrics = GeoMath.computeCurviness(along: straight)
+        let curvyMetrics = GeoMath.computeCurviness(along: curvy)
+        XCTAssertFalse(straightMetrics.isCurvy)
+        XCTAssertTrue(curvyMetrics.isCurvy)
+        XCTAssertGreaterThan(curvyMetrics.degreesPerKm, straightMetrics.degreesPerKm + 100)
+    }
+
+    func testRideRouteTrimDropsStartAndEndAndRecomputesStats() {
+        let baseDate = Date(timeIntervalSince1970: 1_767_360_000)
+        var points: [TrackPoint] = []
+        let start = CLLocationCoordinate2D(latitude: -34.9000, longitude: -56.1600)
+        for i in 0...20 {
+            let coord = GeoMath.offsetCoordinate(from: start, distanceMeters: Double(i * 100), bearingDegrees: 0)
+            points.append(
+                TrackPoint(
+                    lat: coord.latitude,
+                    lon: coord.longitude,
+                    altitude: 20.0 + Double(i),
+                    speedKmh: 60,
+                    course: 0,
+                    horizontalAccuracy: 5,
+                    timestamp: baseDate.addingTimeInterval(Double(i * 6))
+                )
+            )
+        }
+        let route = RideRoute.build(
+            name: "Prueba",
+            terrainTag: .ruta,
+            points: points,
+            distanceMeters: 2000,
+            movingDurationSeconds: 120,
+            maxSpeedKmh: 60,
+            avgSpeedKmh: 60,
+            elevationGainMeters: 20
+        )
+        XCTAssertTrue(route.applyTrim(dropStartMeters: 300, dropEndMeters: 400))
+        XCTAssertEqual(route.distanceMeters, 1300, accuracy: 25)
+        XCTAssertLessThan(route.pointCount, points.count)
+    }
+
+    func testRideStatisticsCalculatorMonthlyAnnualAndTerrainBreakdown() {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(secondsFromGMT: 0)!
+        let jan = cal.date(from: DateComponents(year: 2027, month: 1, day: 10, hour: 12))!
+        let feb = cal.date(from: DateComponents(year: 2027, month: 2, day: 5, hour: 12))!
+        let lastYear = cal.date(from: DateComponents(year: 2026, month: 6, day: 2, hour: 12))!
+
+        func makeRoute(_ name: String, _ date: Date, _ meters: Double, _ terrain: TerrainTag, _ lean: Double) -> RideRoute {
+            let p1 = TrackPoint(lat: -34.9, lon: -56.1, altitude: 10, speedKmh: 80, course: 0, horizontalAccuracy: 5, timestamp: date)
+            let p2 = TrackPoint(lat: -34.8, lon: -56.1, altitude: 50, speedKmh: 90, course: 0, horizontalAccuracy: 5, timestamp: date.addingTimeInterval(3600))
+            return RideRoute.build(name: name, terrainTag: terrain, points: [p1, p2], distanceMeters: meters, movingDurationSeconds: 3600, maxSpeedKmh: 105, avgSpeedKmh: 75, elevationGainMeters: 120, maxLeftLeanDegrees: lean)
+        }
+
+        let routes = [
+            makeRoute("R1", jan, 100_000, .ruta, 24),
+            makeRoute("R2", feb, 50_000, .ripio, 31),
+            makeRoute("R3", lastYear, 80_000, .montana, 28)
+        ]
+
+        let yearStats = RideStatisticsCalculator.compute(routes: routes, period: .thisYear, referenceDate: feb, calendar: cal)
+        XCTAssertEqual(yearStats.rideCount, 2)
+        XCTAssertEqual(yearStats.totalDistanceKm, 150, accuracy: 0.1)
+        XCTAssertEqual(yearStats.maxLeanDegrees, 31, accuracy: 0.1)
+        XCTAssertEqual(yearStats.monthlyBuckets.count, 2)
+        XCTAssertEqual(yearStats.terrainBreakdown.first?.tag, .ruta)
+
+        let allStats = RideStatisticsCalculator.compute(routes: routes, period: .allTime, referenceDate: feb, calendar: cal)
+        XCTAssertEqual(allStats.rideCount, 3)
+        XCTAssertEqual(allStats.totalDistanceKm, 230, accuracy: 0.1)
+    }
+
+    @MainActor
+    func testTotalCostOfOwnershipAndETAShareMessage() {
+        let f1 = FuelLogEntry(odometerKm: 1000, liters: 10, priceTotal: 800, pricePerLiter: 80, isFullTank: true)
+        let f2 = FuelLogEntry(odometerKm: 1200, liters: 10, priceTotal: 800, pricePerLiter: 80, isFullTank: true)
+        let m1 = MaintenanceRecord(maintenanceItemID: UUID(), itemTitle: "Aceite", category: .oil, odometerKm: 1200, cost: 2400)
+
+        let tco = GarageStats.computeTotalCostSummary(fuelLogs: [f1, f2], maintenanceRecords: [m1], currentOdometerKm: 1200, recordedRoutesKm: 100)
+        XCTAssertEqual(tco.totalSpend, 4000, accuracy: 0.01)
+        XCTAssertEqual(tco.trackedKm, 200, accuracy: 0.01)
+        XCTAssertEqual(tco.totalCostPerKm, 20, accuracy: 0.01)
+        XCTAssertEqual(tco.fuelShareFraction, 0.4, accuracy: 0.01)
+        XCTAssertEqual(tco.maintenanceShareFraction, 0.6, accuracy: 0.01)
+
+        let msg = SafetyService().buildETAShareMessage(
+            destinationName: "Piriápolis",
+            remainingTimeSeconds: 3600,
+            remainingDistanceMeters: 95_000,
+            coord: CLLocationCoordinate2D(latitude: -34.9011, longitude: -56.1645),
+            now: Date(timeIntervalSince1970: 1_767_360_000)
+        )
+        XCTAssertTrue(msg.contains("Piriápolis"))
+        XCTAssertTrue(msg.contains("maps.google.com"))
+    }
 }

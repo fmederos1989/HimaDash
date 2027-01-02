@@ -21,6 +21,7 @@ struct NavigationTabView: View {
     @State private var recenterToken = 0
     @State private var isMapFollowingUser = true
     @State private var showSaveRouteAlert = false
+    @State private var showRouteWeatherSheet = false
     @State private var pendingRouteName = ""
     @State private var pendingTerrain: TerrainTag = .ruta
 
@@ -147,6 +148,26 @@ struct NavigationTabView: View {
         }
         .onChange(of: cameras.count) { _, _ in
             appState.refreshCameraCache()
+        }
+        .sheet(isPresented: $showRouteWeatherSheet) {
+            RouteWeatherSheet()
+        }
+        .task(id: appState.navigationEngine.selectedOptionID) {
+            guard let opt = appState.navigationEngine.selectedOption else { return }
+            let origin = appState.locationEngine.currentLocation?.coordinate
+                ?? opt.coordinates.first
+                ?? CLLocationCoordinate2D(latitude: -34.9011, longitude: -56.1645)
+            let cams = appState.allCamerasSnapshot()
+            async let weatherTask: Void = appState.weatherService.refreshRouteWeather(
+                coords: opt.coordinates,
+                totalDurationSeconds: opt.totalTravelTimeSeconds
+            )
+            async let fuelTask: Void = appState.navigationEngine.refreshFuelStopsAlongRoute(
+                coords: opt.coordinates,
+                from: origin,
+                knownFuelCameras: cams
+            )
+            _ = await (weatherTask, fuelTask)
         }
     }
 
@@ -328,9 +349,29 @@ struct NavigationTabView: View {
     @ViewBuilder
     private func lowFuelPill(compact: Bool) -> some View {
         let status = liveTankStatus
-        if status.hasFuelBaseline && status.estimatedRemainingKm <= 65 {
+        let routeShortfall = appState.navigationEngine.isNavigating && RouteFuelAdvisor.needsFuelForRoute(
+            remainingRangeKm: status.estimatedRemainingKm,
+            routeDistanceMeters: appState.navigationEngine.remainingDistanceMeters,
+            hasFuelBaseline: status.hasFuelBaseline
+        )
+        if status.hasFuelBaseline && (status.estimatedRemainingKm <= 65 || routeShortfall) {
             Button {
-                routeNearestANCAPFuelStation()
+                if let stop = appState.navigationEngine.fuelStopsOnRoute.first,
+                   appState.navigationEngine.isNavigating && !appState.navigationEngine.isFollowingGPXTrack {
+                    let origin = appState.locationEngine.currentLocation?.coordinate
+                    let cams = appState.allCamerasSnapshot()
+                    appState.showToast("Agregando \(stop.name) en ruta…")
+                    Task {
+                        await appState.navigationEngine.addWaypoint(
+                            RouteWaypoint(name: stop.name, coordinate: stop.coordinate),
+                            from: origin,
+                            cameras: cams,
+                            radarEngine: appState.radarEngine
+                        )
+                    }
+                } else {
+                    routeNearestANCAPFuelStation()
+                }
             } label: {
                 HStack(spacing: 3) {
                     Image(systemName: "fuelpump.fill")
@@ -341,7 +382,7 @@ struct NavigationTabView: View {
                 .foregroundStyle(.white)
                 .padding(.horizontal, compact ? 7 : 9)
                 .padding(.vertical, compact ? 5 : 6)
-                .background(status.estimatedRemainingKm <= 35 ? HimaTheme.alertRed : HimaTheme.warningOrange)
+                .background((status.estimatedRemainingKm <= 35 || routeShortfall) ? HimaTheme.alertRed : HimaTheme.warningOrange)
                 .clipShape(Capsule())
             }
         }
@@ -372,13 +413,29 @@ struct NavigationTabView: View {
             }
 
             Button {
-                if let url = appState.safetyService.whatsAppShareURL(coord: appState.locationEngine.currentLocation?.coordinate) {
+                let coord = appState.locationEngine.currentLocation?.coordinate
+                let url: URL?
+                if appState.navigationEngine.isNavigating {
+                    url = appState.safetyService.whatsAppETAURL(
+                        destinationName: appState.navigationEngine.destinationName,
+                        remainingTimeSeconds: appState.navigationEngine.remainingTimeSeconds,
+                        remainingDistanceMeters: appState.navigationEngine.remainingDistanceMeters,
+                        coord: coord
+                    )
+                } else {
+                    url = appState.safetyService.whatsAppShareURL(coord: coord)
+                }
+                if let url {
                     UIApplication.shared.open(url)
                 }
             } label: {
-                Image(systemName: "paperplane.fill")
+                Image(systemName: appState.navigationEngine.isNavigating ? "clock.badge.checkmark.fill" : "paperplane.fill")
                     .font(.caption.bold())
-                    .foregroundStyle(appState.isDaySunModeActive ? .blue : HimaTheme.routeCyan)
+                    .foregroundStyle(
+                        appState.navigationEngine.isNavigating
+                            ? (appState.isDaySunModeActive ? .green : HimaTheme.safeGreen)
+                            : (appState.isDaySunModeActive ? .blue : HimaTheme.routeCyan)
+                    )
                     .frame(width: size, height: size)
                     .background(pillBackground)
                     .clipShape(Circle())
@@ -705,6 +762,24 @@ struct NavigationTabView: View {
             }
             Spacer(minLength: 4)
 
+            Button {
+                appState.markActiveAlertGone(alert)
+            } label: {
+                VStack(spacing: 1) {
+                    Image(systemName: "hand.thumbsdown.fill")
+                        .font(.system(size: compact ? 11 : 13, weight: .bold))
+                    if !compact {
+                        Text("No está")
+                            .font(.system(size: 8, weight: .black))
+                    }
+                }
+                .foregroundStyle(.white)
+                .padding(.horizontal, compact ? 7 : 8)
+                .padding(.vertical, compact ? 6 : 6)
+                .background(Color.black.opacity(0.32))
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            }
+
             if let limit = alert.speedLimitKmh {
                 ZStack {
                     Circle().fill(.white).frame(width: compact ? 36 : 50, height: compact ? 36 : 50)
@@ -752,6 +827,15 @@ struct NavigationTabView: View {
                                 Text(opt.label)
                                     .font((compact ? Font.caption : Font.subheadline).bold())
                                     .foregroundStyle(isSelected ? HimaTheme.routeCyan : HimaTheme.textPrimary)
+                                if opt.curviness.isCurvy {
+                                    Text(opt.curviness.ratingLabel)
+                                        .font(.caption2.bold())
+                                        .foregroundStyle(.white)
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 2)
+                                        .background(HimaTheme.mountainPurple)
+                                        .clipShape(Capsule())
+                                }
                                 if opt.radarsOnRouteCount > 0 {
                                     HStack(spacing: 3) {
                                         Image(systemName: "camera.metering.spot")
@@ -868,29 +952,52 @@ struct NavigationTabView: View {
                 }
             }
 
-            // 17L Tank Range Warning Banner
+            // 17L Tank Range Warning Banner (with on-route station suggestion)
             if let chosen = appState.navigationEngine.selectedOption {
                 let tankStatus = liveTankStatus
                 let selectedDistKm = chosen.totalDistanceMeters / 1000.0
-                if tankStatus.hasFuelBaseline && selectedDistKm > tankStatus.estimatedRemainingKm * 0.85 {
+                let needsStop = RouteFuelAdvisor.needsFuelForRoute(
+                    remainingRangeKm: tankStatus.estimatedRemainingKm,
+                    routeDistanceMeters: chosen.totalDistanceMeters,
+                    hasFuelBaseline: tankStatus.hasFuelBaseline
+                )
+                if needsStop {
+                    let nextStop = appState.navigationEngine.fuelStopsOnRoute.first
                     HStack(spacing: 8) {
                         Image(systemName: "fuelpump.fill")
                             .foregroundStyle(HimaTheme.amber)
-                        Text("Autonomía est.: ~\(Int(tankStatus.estimatedRemainingKm.rounded())) km (ruta \(Int(selectedDistKm.rounded())) km)")
-                            .font(.caption2.bold())
-                            .foregroundStyle(.white)
-                            .lineLimit(2)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text("Autonomía ~\(Int(tankStatus.estimatedRemainingKm.rounded())) km (ruta \(Int(selectedDistKm.rounded())) km)")
+                                .font(.caption2.bold())
+                                .foregroundStyle(.white)
+                                .lineLimit(1)
+                            if let nextStop {
+                                Text("En ruta: \(nextStop.name) a \(GeoMath.formatDistanceCompact(nextStop.distanceAheadMeters))")
+                                    .font(.caption2)
+                                    .foregroundStyle(HimaTheme.amber)
+                                    .lineLimit(1)
+                            }
+                        }
                         Spacer()
-                        Button("+ ANCAP") {
+                        Button(nextStop != nil ? "+ Parada" : "+ ANCAP") {
                             let origin = appState.locationEngine.currentLocation?.coordinate ?? CLLocationCoordinate2D(latitude: -34.9011, longitude: -56.1645)
                             let cams = appState.allCamerasSnapshot()
                             Task {
-                                await appState.navigationEngine.searchNearestPOIForWaypoint(
-                                    query: "ANCAP",
-                                    from: origin,
-                                    cameras: cams,
-                                    radarEngine: appState.radarEngine
-                                )
+                                if let nextStop {
+                                    await appState.navigationEngine.addWaypoint(
+                                        RouteWaypoint(name: nextStop.name, coordinate: nextStop.coordinate),
+                                        from: origin,
+                                        cameras: cams,
+                                        radarEngine: appState.radarEngine
+                                    )
+                                } else {
+                                    await appState.navigationEngine.searchNearestPOIForWaypoint(
+                                        query: "ANCAP",
+                                        from: origin,
+                                        cameras: cams,
+                                        radarEngine: appState.radarEngine
+                                    )
+                                }
                             }
                         }
                         .font(.caption2.bold())
@@ -912,24 +1019,25 @@ struct NavigationTabView: View {
                     get: { appState.navigationEngine.avoidTolls },
                     set: { newValue in
                         appState.navigationEngine.avoidTolls = newValue
-                        if let dest = appState.navigationEngine.destinationCoordinate {
-                            let name = appState.navigationEngine.destinationName
-                            let origin = appState.locationEngine.currentLocation?.coordinate
-                            let cams = appState.allCamerasSnapshot()
-                            Task {
-                                await appState.navigationEngine.calculateRoutes(
-                                    to: dest,
-                                    name: name,
-                                    from: origin,
-                                    cameras: cams,
-                                    radarEngine: appState.radarEngine
-                                )
-                            }
-                        }
+                        recalculateSelectedDestination()
                     }
                 ))
                 .font(.caption.bold())
                 .tint(HimaTheme.amber)
+
+                Button {
+                    appState.navigationEngine.preferScenicCurvyRoutes.toggle()
+                    recalculateSelectedDestination()
+                } label: {
+                    let active = appState.navigationEngine.preferScenicCurvyRoutes
+                    Label("Curvas", systemImage: "mountain.2.fill")
+                        .font(.caption.bold())
+                        .foregroundStyle(active ? .white : HimaTheme.textPrimary)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(active ? HimaTheme.mountainPurple : HimaTheme.bgElevated)
+                        .clipShape(Capsule())
+                }
 
                 Button {
                     if let chosen = appState.navigationEngine.selectedOption {
@@ -947,7 +1055,29 @@ struct NavigationTabView: View {
                 .disabled(appState.isPreparingOffline)
             }
 
-            if let destWx = appState.weatherService.destinationWeather {
+            if let report = appState.weatherService.routeWeatherReport {
+                Button {
+                    showRouteWeatherSheet = true
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: report.hasRainRisk ? "cloud.rain.fill" : (report.hasStrongCrosswind ? "wind" : "sun.max.fill"))
+                            .foregroundStyle(report.hasRainRisk ? HimaTheme.routeCyan : (report.hasStrongCrosswind ? HimaTheme.warningOrange : HimaTheme.amber))
+                        Text(report.summaryText)
+                            .font(.caption2.bold())
+                            .foregroundStyle(report.hasRainRisk || report.hasStrongCrosswind ? .white : HimaTheme.textSecondary)
+                            .lineLimit(1)
+                        Spacer()
+                        Text("Ver tramos")
+                            .font(.caption2.bold())
+                            .foregroundStyle(HimaTheme.routeCyan)
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 5)
+                    .background((report.hasRainRisk || report.hasStrongCrosswind) ? HimaTheme.warningOrange.opacity(0.2) : Color.white.opacity(0.05))
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                }
+                .buttonStyle(.plain)
+            } else if let destWx = appState.weatherService.destinationWeather {
                 HStack(spacing: 6) {
                     Image(systemName: destWx.symbolName).foregroundStyle(HimaTheme.amber)
                     Text("Destino: \(Int(destWx.temperatureC.rounded()))°C • \(destWx.conditionLabel) • Viento \(Int(destWx.windSpeedKmh.rounded())) km/h")
@@ -1298,5 +1428,103 @@ struct NavigationTabView: View {
         .padding(.horizontal, compact ? 10 : 14)
         .padding(.vertical, compact ? 6 : 10)
         .himaCard(cornerRadius: compact ? 16 : 20, strokeColor: HimaTheme.borderSubtle)
+    }
+
+    private func recalculateSelectedDestination() {
+        guard let dest = appState.navigationEngine.destinationCoordinate else { return }
+        let name = appState.navigationEngine.destinationName
+        let origin = appState.locationEngine.currentLocation?.coordinate
+        let cams = appState.allCamerasSnapshot()
+        Task {
+            await appState.navigationEngine.calculateRoutes(
+                to: dest,
+                name: name,
+                from: origin,
+                cameras: cams,
+                radarEngine: appState.radarEngine
+            )
+        }
+    }
+}
+
+private struct RouteWeatherSheet: View {
+    @EnvironmentObject private var appState: AppState
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ZStack {
+                HimaTheme.bgPrimary.ignoresSafeArea()
+                if let report = appState.weatherService.routeWeatherReport, !report.checkpoints.isEmpty {
+                    List {
+                        Section {
+                            HStack(spacing: 10) {
+                                Image(systemName: report.hasRainRisk ? "cloud.rain.fill" : (report.hasStrongCrosswind ? "wind" : "sun.max.fill"))
+                                    .font(.title2)
+                                    .foregroundStyle(report.hasRainRisk ? HimaTheme.routeCyan : (report.hasStrongCrosswind ? HimaTheme.warningOrange : HimaTheme.safeGreen))
+                                Text(report.summaryText)
+                                    .font(.subheadline.bold())
+                                    .foregroundStyle(.white)
+                            }
+                            .listRowBackground(HimaTheme.bgCard)
+                        }
+
+                        Section("Pronóstico por tramo según hora estimada") {
+                            ForEach(report.checkpoints) { cp in
+                                HStack(spacing: 12) {
+                                    Image(systemName: cp.symbolName)
+                                        .font(.title3)
+                                        .foregroundStyle(cp.isRainRisk ? HimaTheme.routeCyan : HimaTheme.amber)
+                                        .frame(width: 28)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        HStack(spacing: 6) {
+                                            Text(cp.label)
+                                                .font(.subheadline.bold())
+                                                .foregroundStyle(.white)
+                                            Text(String(format: "km %.0f", cp.distanceKm))
+                                                .font(.caption2.bold())
+                                                .foregroundStyle(HimaTheme.textSecondary)
+                                        }
+                                        HStack(spacing: 6) {
+                                            Text(cp.eta, style: .time)
+                                            Text("•")
+                                            Text(cp.conditionLabel)
+                                            Text("•")
+                                            Text("\(cp.precipitationProbability)% lluvia")
+                                                .foregroundStyle(cp.isRainRisk ? HimaTheme.routeCyan : HimaTheme.textSecondary)
+                                        }
+                                        .font(.caption2)
+                                        .foregroundStyle(HimaTheme.textSecondary)
+                                    }
+                                    Spacer()
+                                    VStack(alignment: .trailing, spacing: 2) {
+                                        Text("\(Int(cp.temperatureC.rounded()))°C")
+                                            .font(.subheadline.bold())
+                                            .foregroundStyle(.white)
+                                        Text("Lat. \(Int(cp.crosswindKmh.rounded())) km/h")
+                                            .font(.caption2.bold())
+                                            .foregroundStyle(cp.isStrongCrosswind ? HimaTheme.warningOrange : HimaTheme.textSecondary)
+                                    }
+                                }
+                                .padding(.vertical, 3)
+                                .listRowBackground(HimaTheme.bgCard)
+                            }
+                        }
+                    }
+                    .scrollContentBackground(.hidden)
+                } else {
+                    Text("No hay datos de clima por tramo disponibles todavía.")
+                        .foregroundStyle(HimaTheme.textSecondary)
+                }
+            }
+            .navigationTitle("Clima en Ruta")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Listo") { dismiss() }
+                        .foregroundStyle(HimaTheme.amber)
+                }
+            }
+        }
     }
 }

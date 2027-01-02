@@ -10,12 +10,17 @@ struct GarageView: View {
     @Query(sort: \MaintenanceRecord.performedAt, order: .reverse) private var maintenanceRecords: [MaintenanceRecord]
     @Query(sort: \FuelLogEntry.date, order: .reverse) private var fuelLogs: [FuelLogEntry]
     @Query(sort: \FavoritePlace.createdAt) private var favorites: [FavoritePlace]
+    @Query(sort: \RideRoute.startedAt, order: .reverse) private var routes: [RideRoute]
 
     @AppStorage("himadash.fuel.pricePerLiter") private var currentFuelPricePerLiter: Double = 78.5
     @State private var showFuelSheet = false
+    @State private var editingFuelLog: FuelLogEntry?
     @State private var showFuelPriceAlert = false
     @State private var fuelPriceDraft = ""
     @State private var showAddFavoriteSheet = false
+    @State private var showParkedBikeSheet = false
+    @State private var showAddDocumentSheet = false
+    @State private var viewingDocument: BikeDocumentEntry?
     @State private var showOdoSheet = false
     @State private var odoDraft = ""
     @State private var showCreateMaintenanceSheet = false
@@ -28,6 +33,19 @@ struct GarageView: View {
 
     private var fuelSummary: GarageStats.FuelSummary {
         GarageStats.computeFuelSummary(entries: fuelLogs)
+    }
+
+    private var totalRecordedRoutesKm: Double {
+        routes.reduce(0.0) { $0 + max(0.0, $1.distanceMeters) } / 1000.0
+    }
+
+    private var totalCostSummary: GarageStats.TotalCostSummary {
+        GarageStats.computeTotalCostSummary(
+            fuelLogs: fuelLogs,
+            maintenanceRecords: maintenanceRecords,
+            currentOdometerKm: appState.motorcycleOdometerKm,
+            recordedRoutesKm: totalRecordedRoutesKm
+        )
     }
 
     var body: some View {
@@ -67,7 +85,7 @@ struct GarageView: View {
                             HStack(spacing: 8) {
                                 statMini(value: String(format: "%.1f km/L", fuelSummary.averageKmPerLiter), label: "Consumo")
                                 statMini(value: "\(Int(fuelSummary.estimatedRangeKm.rounded())) km", label: "Autonomía 17L")
-                                statMini(value: fuelSummary.costPerKm > 0 ? String(format: "$%.1f/km", fuelSummary.costPerKm) : "--", label: "Costo")
+                                statMini(value: fuelSummary.costPerKm > 0 ? String(format: "$%.1f/km", fuelSummary.costPerKm) : "--", label: "Nafta/km")
                             }
 
                             let tankStatus = GarageStats.remainingTankStatus(
@@ -124,9 +142,159 @@ struct GarageView: View {
                             .padding(10)
                             .background(HimaTheme.bgElevated)
                             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+
+                            // Total Cost of Ownership (Fuel + Maintenance)
+                            let tco = totalCostSummary
+                            if tco.totalSpend > 0 {
+                                VStack(alignment: .leading, spacing: 6) {
+                                    HStack {
+                                        Text("COSTO REAL TOTAL")
+                                            .font(.system(size: 10, weight: .black))
+                                            .foregroundStyle(HimaTheme.textSecondary)
+                                        Spacer()
+                                        Text(tco.totalCostPerKm > 0 ? String(format: "$%.2f / km", tco.totalCostPerKm) : String(format: "$%.0f total", tco.totalSpend))
+                                            .font(.caption.bold())
+                                            .foregroundStyle(HimaTheme.routeCyan)
+                                    }
+                                    GeometryReader { geo in
+                                        HStack(spacing: 2) {
+                                            if tco.fuelShareFraction > 0 {
+                                                Capsule()
+                                                    .fill(HimaTheme.amber)
+                                                    .frame(width: max(4, (geo.size.width - 2) * tco.fuelShareFraction))
+                                            }
+                                            if tco.maintenanceShareFraction > 0 {
+                                                Capsule()
+                                                    .fill(HimaTheme.routeCyan)
+                                                    .frame(width: max(4, (geo.size.width - 2) * tco.maintenanceShareFraction))
+                                            }
+                                        }
+                                    }
+                                    .frame(height: 8)
+                                    HStack {
+                                        Text(String(format: "Nafta $%.0f (%d%%)", tco.fuelSpend, Int((tco.fuelShareFraction * 100).rounded())))
+                                            .foregroundStyle(HimaTheme.amber)
+                                        Spacer()
+                                        Text(String(format: "Mant. $%.0f (%d%%)", tco.maintenanceSpend, Int((tco.maintenanceShareFraction * 100).rounded())))
+                                            .foregroundStyle(HimaTheme.routeCyan)
+                                    }
+                                    .font(.caption2.bold())
+                                }
+                                .padding(10)
+                                .background(HimaTheme.bgElevated)
+                                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            }
                         }
                         .padding(.vertical, 6)
                         .listRowBackground(HimaTheme.bgCard)
+                    }
+
+                    // Parked Bike Location
+                    Section("Dónde estacioné la moto") {
+                        if let parked = appState.parkedBikeLocation {
+                            VStack(alignment: .leading, spacing: 8) {
+                                HStack(spacing: 10) {
+                                    Image(systemName: "mappin.and.ellipse")
+                                        .font(.title3.bold())
+                                        .foregroundStyle(HimaTheme.safeGreen)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        HStack(spacing: 4) {
+                                            Text(parked.isAutomatic ? "Guardado automático" : "Ubicación guardada")
+                                                .font(.subheadline.bold())
+                                                .foregroundStyle(.white)
+                                            if parked.photoFileName != nil {
+                                                Image(systemName: "camera.fill")
+                                                    .font(.caption2)
+                                                    .foregroundStyle(HimaTheme.amber)
+                                            }
+                                        }
+                                        HStack(spacing: 4) {
+                                            Text(parked.savedAt, style: .date)
+                                            Text(parked.savedAt, style: .time)
+                                            if let loc = appState.locationEngine.currentLocation {
+                                                let dist = GeoMath.haversineDistance(loc.coordinate, parked.coordinate)
+                                                Text("• a \(GeoMath.formatDistanceCompact(dist))")
+                                                    .foregroundStyle(HimaTheme.routeCyan)
+                                            }
+                                        }
+                                        .font(.caption2)
+                                        .foregroundStyle(HimaTheme.textSecondary)
+                                        if !parked.note.isEmpty {
+                                            Text(parked.note)
+                                                .font(.caption2)
+                                                .foregroundStyle(HimaTheme.amber)
+                                                .lineLimit(1)
+                                        }
+                                    }
+                                    Spacer()
+                                }
+
+                                HStack(spacing: 8) {
+                                    Button {
+                                        let origin = appState.locationEngine.currentLocation?.coordinate
+                                        let cams = appState.allCamerasSnapshot()
+                                        appState.selectedTab = 0
+                                        Task {
+                                            await appState.navigationEngine.calculateRoutes(
+                                                to: parked.coordinate,
+                                                name: "Moto estacionada",
+                                                from: origin,
+                                                cameras: cams,
+                                                radarEngine: appState.radarEngine
+                                            )
+                                        }
+                                    } label: {
+                                        Label("Ir", systemImage: "location.north.fill")
+                                            .font(.caption.bold())
+                                            .foregroundStyle(.black)
+                                            .frame(maxWidth: .infinity, minHeight: 34)
+                                            .background(HimaTheme.safeGreen)
+                                            .clipShape(Capsule())
+                                    }
+                                    .buttonStyle(.plain)
+
+                                    Button {
+                                        showParkedBikeSheet = true
+                                    } label: {
+                                        Label("Ver / Foto", systemImage: "photo")
+                                            .font(.caption.bold())
+                                            .foregroundStyle(.white)
+                                            .frame(maxWidth: .infinity, minHeight: 34)
+                                            .background(HimaTheme.bgElevated)
+                                            .clipShape(Capsule())
+                                    }
+                                    .buttonStyle(.plain)
+
+                                    Button {
+                                        appState.saveParkedBike(note: parked.note, automatic: false)
+                                        appState.showToast("Ubicación actualizada")
+                                    } label: {
+                                        Text("Aquí")
+                                            .font(.caption.bold())
+                                            .foregroundStyle(.black)
+                                            .padding(.horizontal, 12)
+                                            .frame(minHeight: 34)
+                                            .background(HimaTheme.amber)
+                                            .clipShape(Capsule())
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                            .padding(.vertical, 4)
+                            .listRowBackground(HimaTheme.bgCard)
+                        } else {
+                            Button {
+                                appState.saveParkedBike(automatic: false)
+                                if appState.parkedBikeLocation != nil {
+                                    appState.showToast("Ubicación de la moto guardada")
+                                }
+                            } label: {
+                                Label("Guardar dónde estacioné la moto", systemImage: "mappin.and.ellipse")
+                                    .fontWeight(.bold)
+                                    .foregroundStyle(HimaTheme.safeGreen)
+                            }
+                            .listRowBackground(HimaTheme.bgCard)
+                        }
                     }
 
                     // Favorite Destinations
@@ -303,61 +471,79 @@ struct GarageView: View {
 
                         ForEach(fuelLogs) { log in
                             let eff = GarageStats.kmPerLiter(for: log, in: fuelLogs)
-                            HStack(spacing: 10) {
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text("\(log.stationName) • \(String(format: "%.1f L", log.liters))")
-                                        .font(.subheadline.bold())
-                                        .foregroundStyle(.white)
-                                    let unitPrice = log.effectivePricePerLiter
-                                    let priceTxt = unitPrice > 0 ? String(format: " • $%.1f/L", unitPrice) : ""
-                                    Text("\(log.date, style: .date) • \(Int(log.odometerKm.rounded())) km\(priceTxt)")
-                                        .font(.caption2)
-                                        .foregroundStyle(HimaTheme.textSecondary)
-                                }
-                                Spacer()
-                                VStack(alignment: .trailing, spacing: 3) {
-                                    if log.priceTotal > 0 {
-                                        Text(String(format: "$%.0f", log.priceTotal))
-                                            .font(.subheadline.bold())
-                                            .foregroundStyle(HimaTheme.amber)
+                            Button {
+                                editingFuelLog = log
+                            } label: {
+                                HStack(spacing: 10) {
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        HStack(spacing: 4) {
+                                            Text("\(log.stationName) • \(String(format: "%.1f L", log.liters))")
+                                                .font(.subheadline.bold())
+                                                .foregroundStyle(.white)
+                                            Image(systemName: "pencil")
+                                                .font(.system(size: 10, weight: .semibold))
+                                                .foregroundStyle(HimaTheme.textSecondary.opacity(0.75))
+                                        }
+                                        let unitPrice = log.effectivePricePerLiter
+                                        let priceTxt = unitPrice > 0 ? String(format: " • $%.1f/L", unitPrice) : ""
+                                        Text("\(log.date, style: .date) • \(Int(log.odometerKm.rounded())) km\(priceTxt)")
+                                            .font(.caption2)
+                                            .foregroundStyle(HimaTheme.textSecondary)
                                     }
-                                    if !log.isFullTank {
-                                        Text("PARCIAL")
-                                            .font(.caption2.bold())
-                                            .foregroundStyle(HimaTheme.amber)
-                                            .padding(.horizontal, 6)
-                                            .padding(.vertical, 2)
-                                            .background(HimaTheme.amber.opacity(0.16))
-                                            .clipShape(Capsule())
-                                    } else if let eff {
-                                        Text(String(format: "%.1f km/L", eff))
-                                            .font(.caption2.bold())
-                                            .foregroundStyle(HimaTheme.safeGreen)
-                                            .padding(.horizontal, 6)
-                                            .padding(.vertical, 2)
-                                            .background(HimaTheme.safeGreen.opacity(0.16))
-                                            .clipShape(Capsule())
-                                    } else {
-                                        Text("LLENO (base)")
-                                            .font(.caption2.bold())
-                                            .foregroundStyle(HimaTheme.routeCyan)
-                                            .padding(.horizontal, 6)
-                                            .padding(.vertical, 2)
-                                            .background(HimaTheme.routeCyan.opacity(0.15))
-                                            .clipShape(Capsule())
+                                    Spacer()
+                                    VStack(alignment: .trailing, spacing: 3) {
+                                        if log.priceTotal > 0 {
+                                            Text(String(format: "$%.0f", log.priceTotal))
+                                                .font(.subheadline.bold())
+                                                .foregroundStyle(HimaTheme.amber)
+                                        }
+                                        if !log.isFullTank {
+                                            Text("PARCIAL")
+                                                .font(.caption2.bold())
+                                                .foregroundStyle(HimaTheme.amber)
+                                                .padding(.horizontal, 6)
+                                                .padding(.vertical, 2)
+                                                .background(HimaTheme.amber.opacity(0.16))
+                                                .clipShape(Capsule())
+                                        } else if let eff {
+                                            Text(String(format: "%.1f km/L", eff))
+                                                .font(.caption2.bold())
+                                                .foregroundStyle(HimaTheme.safeGreen)
+                                                .padding(.horizontal, 6)
+                                                .padding(.vertical, 2)
+                                                .background(HimaTheme.safeGreen.opacity(0.16))
+                                                .clipShape(Capsule())
+                                        } else {
+                                            Text("LLENO (base)")
+                                                .font(.caption2.bold())
+                                                .foregroundStyle(HimaTheme.routeCyan)
+                                                .padding(.horizontal, 6)
+                                                .padding(.vertical, 2)
+                                                .background(HimaTheme.routeCyan.opacity(0.15))
+                                                .clipShape(Capsule())
+                                        }
                                     }
                                 }
+                                .padding(.vertical, 2)
+                                .contentShape(Rectangle())
                             }
-                            .padding(.vertical, 2)
+                            .buttonStyle(.plain)
+                            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                                Button(role: .destructive) {
+                                    modelContext.delete(log)
+                                    try? modelContext.save()
+                                    appState.showToast("Carga eliminada")
+                                } label: {
+                                    Label("Eliminar", systemImage: "trash")
+                                }
+                                Button {
+                                    editingFuelLog = log
+                                } label: {
+                                    Label("Editar", systemImage: "pencil")
+                                }
+                                .tint(HimaTheme.amber)
+                            }
                             .listRowBackground(HimaTheme.bgCard)
-                        }
-                        .onDelete { offsets in
-                            let toDelete = offsets.map { fuelLogs[$0] }
-                            for entry in toDelete {
-                                modelContext.delete(entry)
-                            }
-                            try? modelContext.save()
-                            appState.showToast("Carga eliminada")
                         }
                     } header: {
                         Text("Combustible e Historial (Tanque 17 L)")
@@ -388,6 +574,25 @@ struct GarageView: View {
                         } label: {
                             Label("Compartir ubicación por WhatsApp", systemImage: "paperplane.fill")
                                 .foregroundStyle(HimaTheme.routeCyan)
+                        }
+
+                        Button {
+                            if appState.navigationEngine.isNavigating {
+                                if let url = appState.safetyService.whatsAppETAURL(
+                                    destinationName: appState.navigationEngine.destinationName,
+                                    remainingTimeSeconds: appState.navigationEngine.remainingTimeSeconds,
+                                    remainingDistanceMeters: appState.navigationEngine.remainingDistanceMeters,
+                                    coord: appState.locationEngine.currentLocation?.coordinate
+                                ) {
+                                    UIApplication.shared.open(url)
+                                }
+                            } else if let url = appState.safetyService.whatsAppShareURL(coord: appState.locationEngine.currentLocation?.coordinate) {
+                                appState.showToast("Iniciá una ruta para incluir hora de llegada")
+                                UIApplication.shared.open(url)
+                            }
+                        } label: {
+                            Label("Enviar 'Voy en camino (ETA)' por WhatsApp", systemImage: "clock.badge.checkmark.fill")
+                                .foregroundStyle(HimaTheme.safeGreen)
                         }
 
                         Button {
@@ -430,6 +635,83 @@ struct GarageView: View {
                         .tint(HimaTheme.routeCyan)
                     }
                     .listRowBackground(HimaTheme.bgCard)
+
+                    // Offline Document Vault & Roadside Assistance
+                    Section {
+                        TextField("Auxilio / Aseguradora", text: Binding(
+                            get: { appState.documentVault.roadsideAssistanceName },
+                            set: { appState.documentVault.roadsideAssistanceName = $0 }
+                        ))
+                        .listRowBackground(HimaTheme.bgCard)
+
+                        TextField("Teléfono auxilio / seguro", text: Binding(
+                            get: { appState.documentVault.roadsideAssistancePhone },
+                            set: { appState.documentVault.roadsideAssistancePhone = $0 }
+                        ))
+                        .keyboardType(.phonePad)
+                        .listRowBackground(HimaTheme.bgCard)
+
+                        if let callURL = appState.documentVault.callAssistanceURL {
+                            Button {
+                                UIApplication.shared.open(callURL)
+                            } label: {
+                                Label("Llamar a \(appState.documentVault.roadsideAssistanceName)", systemImage: "phone.fill")
+                                    .fontWeight(.bold)
+                                    .foregroundStyle(HimaTheme.safeGreen)
+                            }
+                            .listRowBackground(HimaTheme.bgCard)
+                        }
+
+                        Button {
+                            showAddDocumentSheet = true
+                        } label: {
+                            Label("Agregar documento offline (Foto / PDF)", systemImage: "doc.badge.plus")
+                                .fontWeight(.bold)
+                                .foregroundStyle(HimaTheme.amber)
+                        }
+                        .listRowBackground(HimaTheme.bgCard)
+
+                        ForEach(appState.documentVault.documents) { doc in
+                            Button {
+                                viewingDocument = doc
+                            } label: {
+                                HStack(spacing: 10) {
+                                    Image(systemName: doc.kind.systemImage)
+                                        .font(.body.bold())
+                                        .foregroundStyle(HimaTheme.routeCyan)
+                                        .frame(width: 28)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(doc.title)
+                                            .font(.subheadline.bold())
+                                            .foregroundStyle(.white)
+                                            .lineLimit(1)
+                                        Text("\(doc.kind.displayName) • \(doc.isPDF ? "PDF" : "Foto")")
+                                            .font(.caption2)
+                                            .foregroundStyle(HimaTheme.textSecondary)
+                                    }
+                                    Spacer()
+                                    Image(systemName: "chevron.right")
+                                        .font(.caption)
+                                        .foregroundStyle(HimaTheme.textSecondary)
+                                }
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .swipeActions(edge: .trailing) {
+                                Button(role: .destructive) {
+                                    appState.documentVault.deleteDocument(doc)
+                                    appState.showToast("Documento eliminado")
+                                } label: {
+                                    Label("Eliminar", systemImage: "trash")
+                                }
+                            }
+                            .listRowBackground(HimaTheme.bgCard)
+                        }
+                    } header: {
+                        Text("Bóveda de Documentos Offline & Auxilio")
+                    } footer: {
+                        Text("Guardá fotos o PDF de SOA, libreta de propiedad, licencia y póliza para tenerlos disponibles sin señal en ruta.")
+                    }
 
                     // App Updates (SideStore / AltStore Source)
                     Section {
@@ -612,6 +894,21 @@ struct GarageView: View {
                     defaultOdo: appState.motorcycleOdometerKm,
                     currentFuelPricePerLiter: $currentFuelPricePerLiter
                 )
+            }
+            .sheet(item: $editingFuelLog) { log in
+                EditFuelSheet(
+                    entry: log,
+                    currentFuelPricePerLiter: $currentFuelPricePerLiter
+                )
+            }
+            .sheet(isPresented: $showParkedBikeSheet) {
+                ParkedBikeDetailSheet()
+            }
+            .sheet(isPresented: $showAddDocumentSheet) {
+                AddBikeDocumentSheet()
+            }
+            .sheet(item: $viewingDocument) { doc in
+                BikeDocumentViewerSheet(document: doc)
             }
             .sheet(isPresented: $showCreateMaintenanceSheet) {
                 EditMaintenanceItemSheet(existingItem: nil)
@@ -993,6 +1290,216 @@ private struct AddFuelSheet: View {
                 recalculateTotalFromLiters()
             }
         }
+    }
+
+    private func parseNumber(_ raw: String) -> Double? {
+        Double(raw.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: "."))
+    }
+
+    private func recalculateTotalFromLiters() {
+        lastEditedAnchor = .liters
+        guard let liters = parseNumber(litersText), let unitPrice = parseNumber(pricePerLiterText), liters > 0, unitPrice > 0 else { return }
+        totalPriceText = String(format: "%.0f", liters * unitPrice)
+    }
+
+    private func recalculateLitersFromTotal() {
+        lastEditedAnchor = .total
+        guard let total = parseNumber(totalPriceText), let unitPrice = parseNumber(pricePerLiterText), total > 0, unitPrice > 0 else { return }
+        litersText = String(format: "%.2f", total / unitPrice)
+    }
+
+    private func recalculateForPriceChange() {
+        if lastEditedAnchor == .total {
+            recalculateLitersFromTotal()
+        } else {
+            recalculateTotalFromLiters()
+        }
+    }
+}
+
+private struct EditFuelSheet: View {
+    enum FuelField {
+        case odo, price, total, liters
+    }
+
+    @Bindable var entry: FuelLogEntry
+    @Binding var currentFuelPricePerLiter: Double
+    @EnvironmentObject private var appState: AppState
+    @Environment(\.modelContext) private var modelContext
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var date = Date()
+    @State private var odoText = ""
+    @State private var pricePerLiterText = ""
+    @State private var litersText = ""
+    @State private var totalPriceText = ""
+    @State private var station = "ANCAP Super 95"
+    @State private var isFullTank = true
+    @State private var lastEditedAnchor: FuelField = .liters
+    @State private var showDeleteConfirm = false
+    @FocusState private var focusedField: FuelField?
+
+    private let stationPresets = ["ANCAP 95", "ANCAP 97", "AXION", "DISA"]
+
+    private var canSave: Bool {
+        guard let liters = parseNumber(litersText), liters.isFinite, liters > 0 else { return false }
+        guard let odo = parseNumber(odoText), odo.isFinite, odo >= 0 else { return false }
+        return true
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Estación / Fecha") {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(stationPresets, id: \.self) { preset in
+                                Button(preset) {
+                                    station = preset == "ANCAP 95" ? "ANCAP Super 95" : (preset == "ANCAP 97" ? "ANCAP Premium 97" : preset)
+                                }
+                                .font(.caption.bold())
+                                .foregroundStyle(station.contains(preset.components(separatedBy: " ").last ?? preset) ? .black : .white)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 6)
+                                .background(station.contains(preset.components(separatedBy: " ").last ?? preset) ? HimaTheme.amber : HimaTheme.bgElevated)
+                                .clipShape(Capsule())
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(.vertical, 2)
+                    }
+                    TextField("Estación", text: $station)
+                    DatePicker("Fecha", selection: $date, displayedComponents: [.date, .hourAndMinute])
+                }
+                .listRowBackground(HimaTheme.bgCard)
+
+                Section("Datos de la carga") {
+                    HStack {
+                        Text("Odómetro (km)")
+                        Spacer()
+                        TextField("0", text: $odoText)
+                            .keyboardType(.decimalPad)
+                            .multilineTextAlignment(.trailing)
+                            .focused($focusedField, equals: .odo)
+                    }
+                    HStack {
+                        Text("Precio ($/L)")
+                        Spacer()
+                        TextField("78.5", text: $pricePerLiterText)
+                            .keyboardType(.decimalPad)
+                            .multilineTextAlignment(.trailing)
+                            .foregroundStyle(HimaTheme.amber)
+                            .focused($focusedField, equals: .price)
+                            .onChange(of: pricePerLiterText) { _, _ in
+                                if focusedField == .price {
+                                    recalculateForPriceChange()
+                                }
+                            }
+                    }
+                    HStack {
+                        Text("Costo total ($)")
+                        Spacer()
+                        TextField("0", text: $totalPriceText)
+                            .keyboardType(.decimalPad)
+                            .multilineTextAlignment(.trailing)
+                            .fontWeight(.bold)
+                            .foregroundStyle(HimaTheme.safeGreen)
+                            .focused($focusedField, equals: .total)
+                            .onChange(of: totalPriceText) { _, _ in
+                                if focusedField == .total {
+                                    recalculateLitersFromTotal()
+                                }
+                            }
+                    }
+                    HStack {
+                        Text("Litros cargados (auto)")
+                        Spacer()
+                        TextField("0", text: $litersText)
+                            .keyboardType(.decimalPad)
+                            .multilineTextAlignment(.trailing)
+                            .focused($focusedField, equals: .liters)
+                            .onChange(of: litersText) { _, _ in
+                                if focusedField == .liters {
+                                    recalculateTotalFromLiters()
+                                }
+                            }
+                    }
+                    Toggle("Tanque lleno (Full Tank)", isOn: $isFullTank)
+                        .tint(HimaTheme.safeGreen)
+                }
+                .listRowBackground(HimaTheme.bgCard)
+
+                Section {
+                    Button(role: .destructive) {
+                        showDeleteConfirm = true
+                    } label: {
+                        Label("Eliminar esta carga", systemImage: "trash.fill")
+                            .frame(maxWidth: .infinity, alignment: .center)
+                    }
+                }
+                .listRowBackground(HimaTheme.bgCard)
+            }
+            .scrollContentBackground(.hidden)
+            .background(HimaTheme.bgPrimary)
+            .navigationTitle("Editar Carga")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancelar") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Guardar") {
+                        saveChanges()
+                    }
+                    .foregroundStyle(HimaTheme.amber)
+                    .fontWeight(.bold)
+                    .disabled(!canSave)
+                }
+            }
+            .confirmationDialog("¿Eliminar esta carga de combustible?", isPresented: $showDeleteConfirm, titleVisibility: .visible) {
+                Button("Eliminar", role: .destructive) {
+                    modelContext.delete(entry)
+                    try? modelContext.save()
+                    appState.showToast("Carga eliminada")
+                    dismiss()
+                }
+                Button("Cancelar", role: .cancel) {}
+            }
+            .onAppear {
+                date = entry.date
+                odoText = "\(Int(entry.odometerKm.rounded()))"
+                let unitPrice = entry.effectivePricePerLiter > 0 ? entry.effectivePricePerLiter : currentFuelPricePerLiter
+                pricePerLiterText = String(format: "%.1f", unitPrice)
+                litersText = String(format: "%.2f", entry.liters)
+                totalPriceText = String(format: "%.0f", entry.priceTotal)
+                station = entry.stationName
+                isFullTank = entry.isFullTank
+            }
+        }
+    }
+
+    private func saveChanges() {
+        guard let odo = parseNumber(odoText), odo.isFinite, odo >= 0,
+              let liters = parseNumber(litersText), liters.isFinite, liters > 0 else { return }
+        let parsedPrice = parseNumber(pricePerLiterText)
+        let unitPrice = (parsedPrice?.isFinite == true && (parsedPrice ?? 0) > 0) ? (parsedPrice ?? 0) : currentFuelPricePerLiter
+        let parsedTotal = parseNumber(totalPriceText)
+        let total = (parsedTotal?.isFinite == true && (parsedTotal ?? 0) >= 0) ? (parsedTotal ?? 0) : (liters * unitPrice)
+
+        entry.date = date
+        entry.odometerKm = odo
+        entry.liters = liters
+        entry.pricePerLiter = unitPrice
+        entry.priceTotal = total
+        let cleanStation = station.trimmingCharacters(in: .whitespacesAndNewlines)
+        entry.stationName = cleanStation.isEmpty ? "ANCAP" : cleanStation
+        entry.isFullTank = isFullTank
+        if odo > appState.motorcycleOdometerKm {
+            appState.motorcycleOdometerKm = odo
+        }
+        try? modelContext.save()
+        appState.showToast("Carga actualizada")
+        dismiss()
     }
 
     private func parseNumber(_ raw: String) -> Double? {

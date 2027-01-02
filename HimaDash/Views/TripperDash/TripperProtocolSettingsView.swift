@@ -27,6 +27,7 @@ private struct TripperProtocolSettingsContentView: View {
     @State private var dashMapStyle: DashMapStyle = .waze3D
     @State private var skipRSA = false
     @State private var autoConnect = false
+    @State private var autoSaveParking = true
     @State private var keepAwake = true
     @State private var keepAliveWhenLocked = true
     @State private var hideNativeBubble = false
@@ -122,7 +123,12 @@ private struct TripperProtocolSettingsContentView: View {
                             .multilineTextAlignment(.trailing)
                             .frame(width: 80)
                     }
-                    Toggle("Auto-conectar al detectar Wi-Fi", isOn: $autoConnect)
+                    Toggle("Auto-conectar al detectar Wi-Fi de la moto", isOn: $autoConnect)
+                    Text("Verifica el SSID RE_* o la subred 192.168.1.x para no intentar conectarse al Wi-Fi de tu casa.")
+                        .font(.caption2)
+                        .foregroundStyle(HimaTheme.textSecondary)
+                    Toggle("Guardar dónde estacioné al desconectar", isOn: $autoSaveParking)
+                        .tint(HimaTheme.safeGreen)
                     Toggle("Mantener vivo con pantalla bloqueada 🔒", isOn: $keepAliveWhenLocked)
                         .tint(HimaTheme.safeGreen)
                     Toggle("Mantener pantalla encendida (tipo Waze)", isOn: $keepAwake)
@@ -247,6 +253,7 @@ private struct TripperProtocolSettingsContentView: View {
                         cfg.dashMapStyle = dashMapStyle
                         cfg.skipRSAHandshake = skipRSA
                         cfg.autoConnect = autoConnect
+                        cfg.autoSaveParkingOnDisconnect = autoSaveParking
                         cfg.keepScreenAwake = keepAwake
                         cfg.keepAliveWhenLocked = keepAliveWhenLocked
                         cfg.hideNativeManeuverBubble = hideNativeBubble
@@ -274,6 +281,7 @@ private struct TripperProtocolSettingsContentView: View {
                 dashMapStyle = cfg.dashMapStyle
                 skipRSA = cfg.skipRSAHandshake
                 autoConnect = cfg.autoConnect
+                autoSaveParking = cfg.autoSaveParkingOnDisconnect
                 keepAwake = cfg.keepScreenAwake
                 keepAliveWhenLocked = cfg.keepAliveWhenLocked
                 hideNativeBubble = cfg.hideNativeManeuverBubble

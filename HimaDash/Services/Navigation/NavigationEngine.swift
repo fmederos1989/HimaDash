@@ -18,6 +18,8 @@ final class NavigationEngine: NSObject, ObservableObject, MKLocalSearchCompleter
     @Published var isFollowingGPXTrack: Bool = false
     @Published var avoidTolls: Bool = false
     @Published var avoidHighways: Bool = false
+    @Published var preferScenicCurvyRoutes: Bool = false
+    @Published var fuelStopsOnRoute: [RouteFuelStop] = []
     @Published var hasArrived: Bool = false
     @Published var searchErrorMessage: String?
 
@@ -45,6 +47,7 @@ final class NavigationEngine: NSObject, ObservableObject, MKLocalSearchCompleter
     private var recalculationToken: Int = 0
     private var lastRecalculationAt: Date = .distantPast
     private var searchRequestToken: Int = 0
+    private var fuelSearchToken: Int = 0
     private var gpxTotalDistanceMeters: Double = 0
     private var gpxMaxProgressFraction: Double = 0
     private var announcedStepThresholds: [Int: Set<Int>] = [:]
@@ -315,17 +318,57 @@ final class NavigationEngine: NSObject, ObservableObject, MKLocalSearchCompleter
         }
 
         do {
-            let response = try await MKDirections(request: request).calculate()
-            guard token == searchRequestToken else { return }
+            var candidateRoutes: [MKRoute] = []
+            if preferScenicCurvyRoutes {
+                let scenicReq = MKDirections.Request()
+                scenicReq.source = MKMapItem(placemark: MKPlacemark(coordinate: origin))
+                scenicReq.destination = MKMapItem(placemark: MKPlacemark(coordinate: destination))
+                scenicReq.transportType = .automobile
+                scenicReq.requestsAlternateRoutes = true
+                scenicReq.highwayPreference = .avoid
+                scenicReq.tollPreference = .avoid
+
+                async let primaryTask = MKDirections(request: request).calculate()
+                async let scenicTask: MKDirections.Response? = try? MKDirections(request: scenicReq).calculate()
+                let primaryResp = try await primaryTask
+                let scenicResp = await scenicTask
+                guard token == searchRequestToken else { return }
+
+                var merged: [MKRoute] = []
+                if let scenicRoutes = scenicResp?.routes {
+                    merged.append(contentsOf: scenicRoutes)
+                }
+                merged.append(contentsOf: primaryResp.routes)
+
+                for route in merged {
+                    let coords = extractCoords(from: route.polyline)
+                    let mid = coords.isEmpty ? destination : coords[coords.count / 2]
+                    let isDuplicate = candidateRoutes.contains { existing in
+                        let distDiff = abs(existing.distance - route.distance) / max(1.0, existing.distance)
+                        let eCoords = extractCoords(from: existing.polyline)
+                        let eMid = eCoords.isEmpty ? destination : eCoords[eCoords.count / 2]
+                        return distDiff <= 0.03 && GeoMath.haversineDistance(eMid, mid) <= 400.0
+                    }
+                    if !isDuplicate {
+                        candidateRoutes.append(route)
+                    }
+                }
+                candidateRoutes = Array(candidateRoutes.prefix(4))
+            } else {
+                let response = try await MKDirections(request: request).calculate()
+                guard token == searchRequestToken else { return }
+                candidateRoutes = Array(response.routes.prefix(3))
+            }
+
             var built: [RouteOption] = []
-            for (idx, route) in response.routes.prefix(3).enumerated() {
+            for (idx, route) in candidateRoutes.enumerated() {
                 let coords = extractCoords(from: route.polyline)
                 let count = radarEngine.countRadars(along: coords, cameras: cameras)
                 let tolls = UruguayTollMatcher.tollsAlongRoute(coords)
                 let label: String
                 let subtitle: String
                 if idx == 0 {
-                    label = "Más rápida"
+                    label = preferScenicCurvyRoutes ? "Escénica" : "Más rápida"
                     subtitle = route.name.isEmpty ? "Ruta recomendada" : route.name
                 } else {
                     label = "Alternativa \(idx)"
@@ -336,14 +379,34 @@ final class NavigationEngine: NSObject, ObservableObject, MKLocalSearchCompleter
                     subtitle: subtitle,
                     route: route,
                     radarsOnRouteCount: count,
-                    avoidsTolls: avoidTolls,
-                    avoidsHighways: avoidHighways,
+                    avoidsTolls: avoidTolls || preferScenicCurvyRoutes,
+                    avoidsHighways: avoidHighways || preferScenicCurvyRoutes,
                     coordinates: coords,
                     tollsOnRoute: tolls,
                     legRoutes: [route],
                     totalDistanceMeters: route.distance,
                     totalTravelTimeSeconds: route.expectedTravelTime
                 ))
+            }
+
+            if preferScenicCurvyRoutes && built.count > 1 {
+                built.sort { $0.curviness.degreesPerKm > $1.curviness.degreesPerKm }
+                built = built.enumerated().map { idx, opt in
+                    let label = idx == 0 ? "Escénica • Curvas" : "Alternativa \(idx)"
+                    return RouteOption(
+                        label: label,
+                        subtitle: opt.subtitle,
+                        route: opt.route,
+                        radarsOnRouteCount: opt.radarsOnRouteCount,
+                        avoidsTolls: opt.avoidsTolls,
+                        avoidsHighways: opt.avoidsHighways,
+                        coordinates: opt.coordinates,
+                        tollsOnRoute: opt.tollsOnRoute,
+                        legRoutes: opt.legRoutes,
+                        totalDistanceMeters: opt.totalDistanceMeters,
+                        totalTravelTimeSeconds: opt.totalTravelTimeSeconds
+                    )
+                }
             }
 
             if built.isEmpty {
@@ -595,8 +658,55 @@ final class NavigationEngine: NSObject, ObservableObject, MKLocalSearchCompleter
         voiceService?.speak("Siguiendo traza GPX \(track.name).", force: true)
     }
 
+    func refreshFuelStopsAlongRoute(
+        coords: [CLLocationCoordinate2D],
+        from origin: CLLocationCoordinate2D,
+        knownFuelCameras: [SpeedCamera]
+    ) async {
+        fuelSearchToken += 1
+        let token = fuelSearchToken
+        guard coords.count >= 2 else {
+            fuelStopsOnRoute = []
+            return
+        }
+
+        var candidates: [(name: String, coordinate: CLLocationCoordinate2D)] = knownFuelCameras
+            .filter { $0.isEnabled && $0.kind == .fuel }
+            .map { ($0.name, $0.coordinate) }
+
+        var totalMeters = 0.0
+        for i in 1..<coords.count {
+            totalMeters += GeoMath.haversineDistance(coords[i - 1], coords[i])
+        }
+        let sampleFractions: [Double] = totalMeters > 25_000 ? [0.25, 0.55, 0.80] : [0.50]
+
+        for frac in sampleFractions {
+            let idx = min(coords.count - 1, max(0, Int(Double(coords.count - 1) * frac)))
+            let sampleCoord = coords[idx]
+            let req = MKLocalSearch.Request()
+            req.naturalLanguageQuery = "Estación de servicio ANCAP"
+            req.region = MKCoordinateRegion(center: sampleCoord, latitudinalMeters: 15_000, longitudinalMeters: 15_000)
+            if let resp = try? await MKLocalSearch(request: req).start() {
+                guard token == fuelSearchToken else { return }
+                for item in resp.mapItems {
+                    let name = item.name?.trimmingCharacters(in: .whitespacesAndNewlines)
+                    candidates.append((name?.isEmpty == false ? name! : "ANCAP", item.placemark.coordinate))
+                }
+            }
+        }
+
+        guard token == fuelSearchToken else { return }
+        fuelStopsOnRoute = RouteFuelAdvisor.selectFuelStopsAlongRoute(
+            candidates: candidates,
+            routeCoordinates: coords,
+            riderCoordinate: origin
+        )
+    }
+
     func stopNavigation() {
         cancelRecalculation()
+        fuelSearchToken += 1
+        fuelStopsOnRoute = []
         isNavigating = false
         isFollowingGPXTrack = false
         hasArrived = false

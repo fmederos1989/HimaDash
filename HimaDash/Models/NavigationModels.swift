@@ -145,6 +145,97 @@ enum MapDisplayTheme: String, CaseIterable, Codable, Identifiable, Sendable {
     }
 }
 
+struct RouteFuelStop: Identifiable, Equatable, Sendable {
+    let id: String
+    let name: String
+    let latitude: Double
+    let longitude: Double
+    let distanceAheadMeters: Double
+    let detourMeters: Double
+
+    var coordinate: CLLocationCoordinate2D {
+        CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
+    }
+}
+
+enum RouteFuelAdvisor {
+    static func needsFuelForRoute(
+        remainingRangeKm: Double,
+        routeDistanceMeters: Double,
+        hasFuelBaseline: Bool,
+        safetyReserveKm: Double = 20.0
+    ) -> Bool {
+        guard hasFuelBaseline,
+              remainingRangeKm.isFinite,
+              routeDistanceMeters.isFinite,
+              routeDistanceMeters > 0 else {
+            return false
+        }
+        return (routeDistanceMeters / 1000.0) + safetyReserveKm > remainingRangeKm
+    }
+
+    static func selectFuelStopsAlongRoute(
+        candidates: [(name: String, coordinate: CLLocationCoordinate2D)],
+        routeCoordinates: [CLLocationCoordinate2D],
+        riderCoordinate: CLLocationCoordinate2D,
+        maxCorridorMeters: Double = 1800.0
+    ) -> [RouteFuelStop] {
+        guard routeCoordinates.count >= 2, !candidates.isEmpty else { return [] }
+        let riderProg = GeoMath.remainingDistanceAlongPolyline(from: riderCoordinate, polyline: routeCoordinates)
+        var rawStops: [RouteFuelStop] = []
+
+        for (idx, cand) in candidates.enumerated() {
+            guard cand.coordinate.latitude.isFinite, cand.coordinate.longitude.isFinite else { continue }
+            let candProg = GeoMath.remainingDistanceAlongPolyline(from: cand.coordinate, polyline: routeCoordinates)
+            guard candProg.closestDistanceMeters <= maxCorridorMeters,
+                  candProg.remainingMeters < riderProg.remainingMeters - 100.0 else {
+                continue
+            }
+            let ahead = max(0.0, riderProg.remainingMeters - candProg.remainingMeters)
+            rawStops.append(
+                RouteFuelStop(
+                    id: "\(idx)-\(String(format: "%.4f", cand.coordinate.latitude))-\(String(format: "%.4f", cand.coordinate.longitude))",
+                    name: cand.name,
+                    latitude: cand.coordinate.latitude,
+                    longitude: cand.coordinate.longitude,
+                    distanceAheadMeters: ahead,
+                    detourMeters: candProg.closestDistanceMeters
+                )
+            )
+        }
+
+        let sorted = rawStops.sorted { $0.distanceAheadMeters < $1.distanceAheadMeters }
+        var kept: [RouteFuelStop] = []
+        for stop in sorted {
+            let duplicate = kept.contains { GeoMath.haversineDistance($0.coordinate, stop.coordinate) < 150.0 }
+            if !duplicate {
+                kept.append(stop)
+            }
+        }
+        return kept
+    }
+}
+
+struct ScenicUruguayPreset: Identifiable, Sendable {
+    let id: String
+    let name: String
+    let subtitle: String
+    let latitude: Double
+    let longitude: Double
+
+    var coordinate: CLLocationCoordinate2D {
+        CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
+    }
+
+    static let all: [ScenicUruguayPreset] = [
+        ScenicUruguayPreset(id: "villa-serrana", name: "Sierras de Minas – Villa Serrana", subtitle: "Ruta 8 / Ruta 81 • Sierras", latitude: -34.3247, longitude: -54.9822),
+        ScenicUruguayPreset(id: "ruta-12", name: "Ruta 12 – Abra de Perdomo", subtitle: "Curvas de Maldonado", latitude: -34.6775, longitude: -55.0258),
+        ScenicUruguayPreset(id: "ruta-60", name: "Ruta 60 – Pan de Azúcar → Minas", subtitle: "Cuestas y paisajes", latitude: -34.5580, longitude: -55.2220),
+        ScenicUruguayPreset(id: "cerro-san-antonio", name: "Piriápolis – Cerro San Antonio", subtitle: "Rambla y subida", latitude: -34.8725, longitude: -55.2764),
+        ScenicUruguayPreset(id: "pueblo-eden", name: "Pueblo Edén (Ruta 12)", subtitle: "Asfalto escénico", latitude: -34.6119, longitude: -55.0542)
+    ]
+}
+
 struct RouteOption: Identifiable {
     let id = UUID()
     let label: String
@@ -158,6 +249,7 @@ struct RouteOption: Identifiable {
     let legRoutes: [MKRoute]
     let totalDistanceMeters: Double
     let totalTravelTimeSeconds: TimeInterval
+    let curviness: GeoMath.CurvinessMetrics
 
     init(
         label: String,
@@ -182,14 +274,17 @@ struct RouteOption: Identifiable {
         self.legRoutes = legRoutes
         self.totalDistanceMeters = totalDistanceMeters ?? route.distance
         self.totalTravelTimeSeconds = totalTravelTimeSeconds ?? route.expectedTravelTime
+        let resolvedCoords: [CLLocationCoordinate2D]
         if let coordinates {
-            self.coordinates = coordinates
+            resolvedCoords = coordinates
         } else {
             let count = route.polyline.pointCount
             var coords = Array(repeating: kCLLocationCoordinate2DInvalid, count: count)
             route.polyline.getCoordinates(&coords, range: NSRange(location: 0, length: count))
-            self.coordinates = coords
+            resolvedCoords = coords
         }
+        self.coordinates = resolvedCoords
+        self.curviness = GeoMath.computeCurviness(along: resolvedCoords)
     }
 }
 

@@ -1,5 +1,9 @@
 import SwiftUI
 import SwiftData
+import PhotosUI
+import PDFKit
+import MapKit
+import UniformTypeIdentifiers
 
 struct EditMaintenanceItemSheet: View {
     enum ControlMode: String, CaseIterable, Identifiable {
@@ -891,5 +895,359 @@ struct MaintenanceHistorySheet: View {
             .padding(.vertical, 6)
             .background(active ? HimaTheme.amber : HimaTheme.bgElevated)
             .clipShape(Capsule())
+    }
+}
+
+struct ParkedBikeDetailSheet: View {
+    @EnvironmentObject private var appState: AppState
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var note = ""
+    @State private var selectedPhotoItem: PhotosPickerItem?
+    @State private var showClearConfirm = false
+
+    private var parked: ParkedBikeLocation? {
+        appState.parkedBikeLocation
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if let parked {
+                    Section("Ubicación guardada") {
+                        Map(initialPosition: .region(MKCoordinateRegion(
+                            center: parked.coordinate,
+                            latitudinalMeters: 450,
+                            longitudinalMeters: 450
+                        ))) {
+                            Marker("Moto estacionada", coordinate: parked.coordinate)
+                                .tint(HimaTheme.safeGreen)
+                        }
+                        .frame(height: 190)
+                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .listRowInsets(EdgeInsets(top: 6, leading: 6, bottom: 6, trailing: 6))
+
+                        HStack {
+                            Text("Guardado")
+                                .foregroundStyle(HimaTheme.textSecondary)
+                            Spacer()
+                            Text(parked.savedAt, style: .date)
+                            Text(parked.savedAt, style: .time)
+                        }
+                        .font(.caption)
+
+                        Text(String(format: "%.5f, %.5f", parked.latitude, parked.longitude))
+                            .font(.caption.monospaced())
+                            .foregroundStyle(HimaTheme.textSecondary)
+
+                        Button {
+                            let origin = appState.locationEngine.currentLocation?.coordinate
+                            let cams = appState.allCamerasSnapshot()
+                            appState.selectedTab = 0
+                            dismiss()
+                            Task {
+                                await appState.navigationEngine.calculateRoutes(
+                                    to: parked.coordinate,
+                                    name: "Moto estacionada",
+                                    from: origin,
+                                    cameras: cams,
+                                    radarEngine: appState.radarEngine
+                                )
+                            }
+                        } label: {
+                            Label("Cómo llegar a la moto", systemImage: "location.north.fill")
+                                .fontWeight(.bold)
+                                .foregroundStyle(HimaTheme.safeGreen)
+                        }
+                    }
+                    .listRowBackground(HimaTheme.bgCard)
+
+                    Section("Nota / Referencia") {
+                        TextField("Ej: Subsuelo -1 columna B4, frente a café…", text: $note, axis: .vertical)
+                            .lineLimit(2...4)
+                        Button("Guardar nota") {
+                            appState.saveParkedBike(
+                                coordinate: parked.coordinate,
+                                note: note,
+                                photoData: nil,
+                                automatic: parked.isAutomatic
+                            )
+                            appState.showToast("Nota actualizada")
+                        }
+                        .foregroundStyle(HimaTheme.amber)
+                    }
+                    .listRowBackground(HimaTheme.bgCard)
+
+                    Section("Foto de referencia (opcional)") {
+                        if let fileName = parked.photoFileName,
+                           let data = try? Data(contentsOf: ParkedBikeLocation.photoURL(for: fileName)),
+                           let img = UIImage(data: data) {
+                            Image(uiImage: img)
+                                .resizable()
+                                .scaledToFit()
+                                .frame(maxHeight: 220)
+                                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        }
+                        PhotosPicker(selection: $selectedPhotoItem, matching: .images) {
+                            Label(parked.photoFileName == nil ? "Agregar foto del lugar" : "Cambiar foto", systemImage: "photo.badge.plus")
+                                .foregroundStyle(HimaTheme.routeCyan)
+                        }
+                    }
+                    .listRowBackground(HimaTheme.bgCard)
+
+                    Section {
+                        Button {
+                            appState.saveParkedBike(note: note, automatic: false)
+                            appState.showToast("Actualizado a tu ubicación actual")
+                        } label: {
+                            Label("Actualizar a mi ubicación actual", systemImage: "scope")
+                                .foregroundStyle(HimaTheme.amber)
+                        }
+                        Button(role: .destructive) {
+                            showClearConfirm = true
+                        } label: {
+                            Label("Borrar pin de estacionamiento", systemImage: "trash")
+                        }
+                    }
+                    .listRowBackground(HimaTheme.bgCard)
+                } else {
+                    Text("No hay ubicación guardada todavía.")
+                        .foregroundStyle(HimaTheme.textSecondary)
+                        .listRowBackground(HimaTheme.bgCard)
+                }
+            }
+            .scrollContentBackground(.hidden)
+            .background(HimaTheme.bgPrimary)
+            .navigationTitle("Moto Estacionada")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Listo") { dismiss() }
+                        .foregroundStyle(HimaTheme.amber)
+                }
+            }
+            .onAppear {
+                note = parked?.note ?? ""
+            }
+            .onChange(of: selectedPhotoItem) { _, newItem in
+                guard let newItem, let current = parked else { return }
+                Task {
+                    if let raw = try? await newItem.loadTransferable(type: Data.self) {
+                        let compressed: Data
+                        if let uiImg = UIImage(data: raw), let jpg = uiImg.jpegData(compressionQuality: 0.72) {
+                            compressed = jpg
+                        } else {
+                            compressed = raw
+                        }
+                        appState.saveParkedBike(
+                            coordinate: current.coordinate,
+                            note: note,
+                            photoData: compressed,
+                            automatic: current.isAutomatic
+                        )
+                        appState.showToast("Foto guardada offline")
+                    }
+                }
+            }
+            .confirmationDialog("¿Borrar el pin de estacionamiento?", isPresented: $showClearConfirm, titleVisibility: .visible) {
+                Button("Borrar", role: .destructive) {
+                    appState.clearParkedBike()
+                    dismiss()
+                }
+                Button("Cancelar", role: .cancel) {}
+            }
+        }
+    }
+}
+
+struct AddBikeDocumentSheet: View {
+    @EnvironmentObject private var appState: AppState
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var title = ""
+    @State private var kind: BikeDocumentKind = .soa
+    @State private var notes = ""
+    @State private var selectedPhotoItem: PhotosPickerItem?
+    @State private var pickedData: Data?
+    @State private var pickedIsPDF = false
+    @State private var showFileImporter = false
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Datos del documento") {
+                    Picker("Tipo", selection: $kind) {
+                        ForEach(BikeDocumentKind.allCases) { k in
+                            Label(k.displayName, systemImage: k.systemImage).tag(k)
+                        }
+                    }
+                    TextField("Título (opcional, ej: SOA BSE 2027)", text: $title)
+                    TextField("Notas / Vencimiento (opcional)", text: $notes)
+                }
+                .listRowBackground(HimaTheme.bgCard)
+
+                Section("Archivo offline") {
+                    PhotosPicker(selection: $selectedPhotoItem, matching: .images) {
+                        Label("Elegir foto de galería", systemImage: "photo.on.rectangle")
+                            .foregroundStyle(HimaTheme.amber)
+                    }
+                    Button {
+                        showFileImporter = true
+                    } label: {
+                        Label("Importar PDF o imagen (Archivos)", systemImage: "doc.badge.plus")
+                            .foregroundStyle(HimaTheme.routeCyan)
+                    }
+
+                    if let data = pickedData {
+                        HStack(spacing: 8) {
+                            Image(systemName: pickedIsPDF ? "doc.richtext.fill" : "photo.fill")
+                                .foregroundStyle(HimaTheme.safeGreen)
+                            Text(pickedIsPDF ? "PDF cargado (\(data.count / 1024) KB)" : "Imagen cargada (\(data.count / 1024) KB)")
+                                .font(.caption.bold())
+                                .foregroundStyle(HimaTheme.safeGreen)
+                        }
+                    }
+                }
+                .listRowBackground(HimaTheme.bgCard)
+            }
+            .scrollContentBackground(.hidden)
+            .background(HimaTheme.bgPrimary)
+            .navigationTitle("Agregar Documento")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancelar") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Guardar") {
+                        guard let data = pickedData else { return }
+                        if appState.documentVault.addDocument(title: title, kind: kind, data: data, isPDF: pickedIsPDF, notes: notes) {
+                            appState.showToast("Documento guardado offline")
+                            dismiss()
+                        } else {
+                            appState.showToast("No se pudo guardar el documento")
+                        }
+                    }
+                    .fontWeight(.bold)
+                    .foregroundStyle(HimaTheme.amber)
+                    .disabled(pickedData == nil)
+                }
+            }
+            .onChange(of: selectedPhotoItem) { _, newItem in
+                guard let newItem else { return }
+                Task {
+                    if let raw = try? await newItem.loadTransferable(type: Data.self) {
+                        if let uiImg = UIImage(data: raw), let jpg = uiImg.jpegData(compressionQuality: 0.78) {
+                            pickedData = jpg
+                        } else {
+                            pickedData = raw
+                        }
+                        pickedIsPDF = false
+                    }
+                }
+            }
+            .fileImporter(
+                isPresented: $showFileImporter,
+                allowedContentTypes: [.pdf, .image],
+                allowsMultipleSelection: false
+            ) { result in
+                guard case .success(let urls) = result, let url = urls.first else { return }
+                let secured = url.startAccessingSecurityScopedResource()
+                defer { if secured { url.stopAccessingSecurityScopedResource() } }
+                guard let raw = try? Data(contentsOf: url), !raw.isEmpty else {
+                    appState.showToast("No se pudo leer el archivo")
+                    return
+                }
+                let isPDF = url.pathExtension.lowercased() == "pdf"
+                if !isPDF, let uiImg = UIImage(data: raw), let jpg = uiImg.jpegData(compressionQuality: 0.78) {
+                    pickedData = jpg
+                } else {
+                    pickedData = raw
+                }
+                pickedIsPDF = isPDF
+                if title.trimmingCharacters(in: .whitespaces).isEmpty {
+                    title = url.deletingPathExtension().lastPathComponent
+                }
+            }
+        }
+    }
+}
+
+struct BikeDocumentViewerSheet: View {
+    let document: BikeDocumentEntry
+    @EnvironmentObject private var appState: AppState
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var showDeleteConfirm = false
+
+    private var fileURL: URL {
+        appState.documentVault.fileURL(for: document)
+    }
+
+    var body: some View {
+        NavigationStack {
+            ZStack {
+                HimaTheme.bgPrimary.ignoresSafeArea()
+                if document.isPDF {
+                    PDFKitView(url: fileURL)
+                } else if let data = try? Data(contentsOf: fileURL), let img = UIImage(data: data) {
+                    ScrollView([.horizontal, .vertical]) {
+                        Image(uiImage: img)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(maxWidth: .infinity)
+                            .padding()
+                    }
+                } else {
+                    Text("No se pudo abrir el archivo guardado.")
+                        .foregroundStyle(HimaTheme.textSecondary)
+                }
+            }
+            .navigationTitle(document.title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cerrar") { dismiss() }
+                }
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    ShareLink(item: fileURL) {
+                        Image(systemName: "square.and.arrow.up")
+                            .foregroundStyle(HimaTheme.routeCyan)
+                    }
+                    Button(role: .destructive) {
+                        showDeleteConfirm = true
+                    } label: {
+                        Image(systemName: "trash")
+                            .foregroundStyle(HimaTheme.alertRed)
+                    }
+                }
+            }
+            .confirmationDialog("¿Eliminar este documento offline?", isPresented: $showDeleteConfirm, titleVisibility: .visible) {
+                Button("Eliminar", role: .destructive) {
+                    appState.documentVault.deleteDocument(document)
+                    appState.showToast("Documento eliminado")
+                    dismiss()
+                }
+                Button("Cancelar", role: .cancel) {}
+            }
+        }
+    }
+}
+
+private struct PDFKitView: UIViewRepresentable {
+    let url: URL
+
+    func makeUIView(context: Context) -> PDFView {
+        let pdfView = PDFView()
+        pdfView.autoScales = true
+        pdfView.backgroundColor = HimaTheme.uiBgPrimary
+        pdfView.document = PDFDocument(url: url)
+        return pdfView
+    }
+
+    func updateUIView(_ uiView: PDFView, context: Context) {
+        if uiView.document?.documentURL != url {
+            uiView.document = PDFDocument(url: url)
+        }
     }
 }

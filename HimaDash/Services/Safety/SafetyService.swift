@@ -347,6 +347,46 @@ final class SafetyService: ObservableObject {
         return URL(string: "https://wa.me/?text=\(encoded)")
     }
 
+    func buildETAShareMessage(
+        destinationName: String,
+        remainingTimeSeconds: TimeInterval,
+        remainingDistanceMeters: Double,
+        coord: CLLocationCoordinate2D?,
+        now: Date = Date()
+    ) -> String {
+        let dest = destinationName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let targetText = dest.isEmpty ? "mi destino" : dest
+        let eta = GeoMath.formatETA(remainingSeconds: remainingTimeSeconds, from: now)
+        let distText = GeoMath.formatDistance(remainingDistanceMeters)
+        let base = "🏍️ Voy en camino a \(targetText) (HimaDash). Llego aprox. \(eta) (\(distText))."
+        guard let c = coord, c.latitude.isFinite, c.longitude.isFinite else {
+            return base
+        }
+        let link = String(format: "https://maps.google.com/?q=%.6f,%.6f", c.latitude, c.longitude)
+        return "\(base) Ubicación: \(link)"
+    }
+
+    func whatsAppETAURL(
+        destinationName: String,
+        remainingTimeSeconds: TimeInterval,
+        remainingDistanceMeters: Double,
+        coord: CLLocationCoordinate2D?
+    ) -> URL? {
+        let message = buildETAShareMessage(
+            destinationName: destinationName,
+            remainingTimeSeconds: remainingTimeSeconds,
+            remainingDistanceMeters: remainingDistanceMeters,
+            coord: coord
+        )
+        let allowed = CharacterSet.urlQueryAllowed.subtracting(CharacterSet(charactersIn: "&=?+#"))
+        let encoded = message.addingPercentEncoding(withAllowedCharacters: allowed) ?? ""
+        let digits = emergencyContactPhone.filter { $0.isNumber }
+        if !digits.isEmpty {
+            return URL(string: "https://wa.me/\(digits)?text=\(encoded)")
+        }
+        return URL(string: "https://wa.me/?text=\(encoded)")
+    }
+
     func openEmergencyShare() {
         let coord = lastSOSLocation ?? currentLocationProvider?()
         if let url = whatsAppShareURL(coord: coord, emergency: true) {

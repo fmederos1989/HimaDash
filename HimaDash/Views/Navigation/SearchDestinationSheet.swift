@@ -114,9 +114,36 @@ struct SearchDestinationSheet: View {
                     if query.trimmingCharacters(in: .whitespaces).count < 2 {
                         ScrollView {
                             VStack(spacing: 14) {
-                                // Favorites Row (1-tap glove-friendly + quick add button)
+                                // Favorites Row (1-tap glove-friendly + parked moto + quick add button)
                                 ScrollView(.horizontal, showsIndicators: false) {
                                     HStack(spacing: 8) {
+                                        if mode == .destination, let parked = appState.parkedBikeLocation {
+                                            Button {
+                                                let origin = appState.locationEngine.currentLocation?.coordinate
+                                                let cams = appState.allCamerasSnapshot()
+                                                dismiss()
+                                                Task {
+                                                    appState.navigationEngine.waypoints = []
+                                                    await appState.navigationEngine.calculateRoutes(
+                                                        to: parked.coordinate,
+                                                        name: "Moto estacionada",
+                                                        from: origin,
+                                                        cameras: cams,
+                                                        radarEngine: appState.radarEngine
+                                                    )
+                                                }
+                                            } label: {
+                                                HStack(spacing: 6) {
+                                                    Image(systemName: "mappin.and.ellipse").foregroundStyle(.black)
+                                                    Text("Moto estacionada").font(.caption.bold()).foregroundStyle(.black)
+                                                }
+                                                .padding(.horizontal, 12)
+                                                .frame(height: 36)
+                                                .background(HimaTheme.safeGreen)
+                                                .clipShape(Capsule())
+                                            }
+                                        }
+
                                         ForEach(favorites) { fav in
                                             Button {
                                                 let origin = appState.locationEngine.currentLocation?.coordinate
@@ -185,6 +212,60 @@ struct SearchDestinationSheet: View {
                                 }
 
                                 if mode == .destination {
+                                    // Scenic Curvy Uruguay Presets
+                                    VStack(alignment: .leading, spacing: 6) {
+                                        Text("RUTAS ESCÉNICAS UY (CURVAS)")
+                                            .font(.caption2.bold())
+                                            .foregroundStyle(HimaTheme.mountainPurple)
+                                            .padding(.horizontal)
+
+                                        ScrollView(.horizontal, showsIndicators: false) {
+                                            HStack(spacing: 8) {
+                                                ForEach(ScenicUruguayPreset.all) { preset in
+                                                    Button {
+                                                        let origin = appState.locationEngine.currentLocation?.coordinate
+                                                        let cams = appState.allCamerasSnapshot()
+                                                        appState.navigationEngine.preferScenicCurvyRoutes = true
+                                                        appState.navigationEngine.waypoints = []
+                                                        dismiss()
+                                                        Task {
+                                                            await appState.weatherService.refreshDestination(at: preset.coordinate)
+                                                        }
+                                                        Task {
+                                                            await appState.navigationEngine.calculateRoutes(
+                                                                to: preset.coordinate,
+                                                                name: preset.name,
+                                                                from: origin,
+                                                                cameras: cams,
+                                                                radarEngine: appState.radarEngine
+                                                            )
+                                                        }
+                                                    } label: {
+                                                        VStack(alignment: .leading, spacing: 2) {
+                                                            HStack(spacing: 4) {
+                                                                Image(systemName: "mountain.2.fill")
+                                                                    .font(.caption2)
+                                                                    .foregroundStyle(HimaTheme.mountainPurple)
+                                                                Text(preset.name)
+                                                                    .font(.caption.bold())
+                                                                    .foregroundStyle(.white)
+                                                                    .lineLimit(1)
+                                                            }
+                                                            Text(preset.subtitle)
+                                                                .font(.caption2)
+                                                                .foregroundStyle(HimaTheme.textSecondary)
+                                                                .lineLimit(1)
+                                                        }
+                                                        .padding(.horizontal, 12)
+                                                        .padding(.vertical, 8)
+                                                        .himaCard(cornerRadius: 14, strokeColor: HimaTheme.mountainPurple.opacity(0.45))
+                                                    }
+                                                }
+                                            }
+                                            .padding(.horizontal)
+                                        }
+                                    }
+
                                     // Import GPX Track Button (Wikiloc / WhatsApp Adventure Route!)
                                     Button {
                                         inlineError = nil

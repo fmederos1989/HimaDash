@@ -74,10 +74,12 @@ final class TripperDashManager: ObservableObject {
     @Published var isDashInAnalogMode: Bool = false
     @Published var needsSSIDPrompt: Bool = false
     @Published var wifiLocalIP: String?
+    @Published var detectedWiFiSSID: String?
     @Published var eventLog: [DashLogEntry] = []
 
     var onQuickReportRequested: (() -> Void)?
     var onCancelNavigationRequested: (() -> Void)?
+    var onProjectionEnded: (() -> Void)?
     var onZoomChanged: ((Int) -> Void)?
     var onConfigUpdated: (() -> Void)?
     var stateProvider: (() -> NavigationDisplayState)?
@@ -115,6 +117,28 @@ final class TripperDashManager: ObservableObject {
     private var framesInWindow = 0
     private var bytesInWindow = 0
     private var lastWindowTime = Date()
+
+    nonisolated static func matchesMotoNetwork(
+        localIP: String?,
+        dashIP: String,
+        detectedSSID: String?,
+        configuredSSID: String
+    ) -> Bool {
+        if let rawSSID = detectedSSID?.trimmingCharacters(in: .whitespacesAndNewlines), !rawSSID.isEmpty {
+            let trimmedConfig = configuredSSID.trimmingCharacters(in: .whitespacesAndNewlines)
+            if rawSSID.uppercased().hasPrefix("RE_") {
+                return true
+            }
+            if !trimmedConfig.isEmpty && rawSSID.caseInsensitiveCompare(trimmedConfig) == .orderedSame {
+                return true
+            }
+            return false
+        }
+        guard let localIP else { return false }
+        let localPrefix = localIP.split(separator: ".").prefix(3)
+        let dashPrefix = dashIP.split(separator: ".").prefix(3)
+        return localPrefix.count == 3 && dashPrefix.count == 3 && localPrefix == dashPrefix
+    }
 
     init() {
         audioCancellable = keepAliveAudio.$isRunning
@@ -174,7 +198,24 @@ final class TripperDashManager: ObservableObject {
                 if self.isWiFiAvailable &&
                     (self.config.autoConnect || self.shouldReconnectWhenWiFiReturns) &&
                     self.connectionState == .disconnected {
-                    self.connectAndProject()
+                    let shouldReconnect = self.shouldReconnectWhenWiFiReturns
+                    Task { @MainActor [weak self] in
+                        guard let self else { return }
+                        let ssid = await self.detectCurrentWiFiSSID()
+                        guard self.connectionState == .disconnected else { return }
+                        let matches = Self.matchesMotoNetwork(
+                            localIP: self.wifiLocalIP,
+                            dashIP: self.config.dashIP,
+                            detectedSSID: ssid,
+                            configuredSSID: self.config.dashSSID
+                        )
+                        if matches || shouldReconnect {
+                            if self.config.autoConnect && matches {
+                                self.appendLog("AUTO", "Wi-Fi de la moto detectado (\(ssid ?? self.wifiLocalIP ?? "192.168.1.x")) → conectando…")
+                            }
+                            self.connectAndProject()
+                        }
+                    }
                 }
             }
         }
@@ -200,6 +241,7 @@ final class TripperDashManager: ObservableObject {
                 continuation.resume(returning: (ssid?.isEmpty == false) ? ssid : nil)
             }
         }
+        detectedWiFiSSID = detected
         if let detected, detected.hasPrefix("RE_") {
             config.dashSSID = detected
             needsSSIDPrompt = false
@@ -693,6 +735,10 @@ final class TripperDashManager: ObservableObject {
         } else {
             connectionState = .disconnected
             appendLog("NET", "Desconectado del Tripper Dash.")
+        }
+
+        if wasProjecting && config.autoSaveParkingOnDisconnect {
+            onProjectionEnded?()
         }
 
         if !keepPreviewRunning {

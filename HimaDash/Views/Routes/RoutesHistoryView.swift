@@ -1,13 +1,15 @@
 import SwiftUI
 import SwiftData
+import Charts
 
 struct RoutesHistoryView: View {
     @EnvironmentObject private var appState: AppState
     @Environment(\.modelContext) private var modelContext
     @Query(sort: \RideRoute.startedAt, order: .reverse) private var routes: [RideRoute]
 
-    @State private var displayMode: Int = 0 // 0 = Global Map, 1 = List
+    @State private var displayMode: Int = 0 // 0 = Global Map, 1 = List, 2 = Stats
     @State private var terrainFilter: TerrainTag? = nil
+    @State private var statsPeriod: RideStatisticsPeriod = .thisYear
     @State private var selectedRouteID: UUID? = nil
     @State private var fitAllToken: Int = 0
     @State private var routeToOpen: RideRoute? = nil
@@ -49,26 +51,29 @@ struct RoutesHistoryView: View {
                         Picker("Vista", selection: $displayMode) {
                             Text("Mapa Global").tag(0)
                             Text("Mis Viajes").tag(1)
+                            Text("Estadísticas").tag(2)
                         }
                         .pickerStyle(.segmented)
                     }
                     .padding(.horizontal)
 
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 8) {
-                            filterPill(title: "Todas", isSelected: terrainFilter == nil, color: HimaTheme.amber) {
-                                terrainFilter = nil
-                            }
-                            ForEach(TerrainTag.allCases) { tag in
-                                filterPill(title: tag.displayName, isSelected: terrainFilter == tag, color: tag.color) {
-                                    terrainFilter = (terrainFilter == tag) ? nil : tag
-                                    if let sel = selectedRouteID, !filteredRoutes.contains(where: { $0.id == sel }) {
-                                        selectedRouteID = nil
+                    if displayMode != 2 {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 8) {
+                                filterPill(title: "Todas", isSelected: terrainFilter == nil, color: HimaTheme.amber) {
+                                    terrainFilter = nil
+                                }
+                                ForEach(TerrainTag.allCases) { tag in
+                                    filterPill(title: tag.displayName, isSelected: terrainFilter == tag, color: tag.color) {
+                                        terrainFilter = (terrainFilter == tag) ? nil : tag
+                                        if let sel = selectedRouteID, !filteredRoutes.contains(where: { $0.id == sel }) {
+                                            selectedRouteID = nil
+                                        }
                                     }
                                 }
                             }
+                            .padding(.horizontal)
                         }
-                        .padding(.horizontal)
                     }
 
                     // Active recording status bar
@@ -79,8 +84,10 @@ struct RoutesHistoryView: View {
 
                     if displayMode == 0 {
                         globalMapView
-                    } else {
+                    } else if displayMode == 1 {
                         routeListView
+                    } else {
+                        rideStatsView
                     }
                 }
                 .padding(.top, 8)
@@ -96,7 +103,7 @@ struct RoutesHistoryView: View {
                             Image(systemName: "arrow.up.left.and.arrow.down.right")
                                 .foregroundStyle(HimaTheme.amber)
                         }
-                    } else {
+                    } else if displayMode == 1 {
                         Button {
                             if appState.recorder.isRecording {
                                 if let saved = appState.recorder.finishAndSave() {
@@ -318,6 +325,126 @@ struct RoutesHistoryView: View {
         .frame(maxWidth: .infinity)
         .padding(.vertical, 9)
         .himaCard(cornerRadius: 12)
+    }
+
+    private var rideStatsView: some View {
+        let stats = RideStatisticsCalculator.compute(routes: routes, period: statsPeriod)
+        return ScrollView {
+            VStack(spacing: 14) {
+                Picker("Período", selection: $statsPeriod) {
+                    ForEach(RideStatisticsPeriod.allCases) { p in
+                        Text(p.displayName).tag(p)
+                    }
+                }
+                .pickerStyle(.segmented)
+
+                if stats.rideCount == 0 {
+                    VStack(spacing: 10) {
+                        Image(systemName: "chart.bar.xaxis")
+                            .font(.system(size: 40))
+                            .foregroundStyle(HimaTheme.textSecondary)
+                        Text("Sin rodadas en \(statsPeriod.displayName.lowercased())")
+                            .font(.headline)
+                            .foregroundStyle(HimaTheme.textPrimary)
+                        Text("Cuando grabes recorridos con REC o Auto-Rec vas a ver tus estadísticas mensuales, terrenos y récords acá.")
+                            .font(.caption)
+                            .foregroundStyle(HimaTheme.textSecondary)
+                            .multilineTextAlignment(.center)
+                    }
+                    .padding(24)
+                    .frame(maxWidth: .infinity)
+                    .himaCard(cornerRadius: 18)
+                } else {
+                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
+                        statChip(value: String(format: "%.0f km", stats.totalDistanceKm), label: "Distancia")
+                        statChip(value: "\(stats.rideCount)", label: "Rodadas")
+                        statChip(value: String(format: "%.1f h", stats.totalHours), label: "Tiempo")
+                        statChip(value: String(format: "%.0f m", stats.totalElevationGainMeters), label: "Desnivel +")
+                        statChip(value: String(format: "%.1f km", stats.longestRideKm), label: "Más larga")
+                        statChip(value: stats.maxLeanDegrees >= 1 ? "\(Int(stats.maxLeanDegrees.rounded()))°" : "--", label: "Inclin. máx.")
+                    }
+
+                    if !stats.monthlyBuckets.isEmpty {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("KILÓMETROS POR MES")
+                                .font(.caption.bold())
+                                .foregroundStyle(HimaTheme.textSecondary)
+                            Chart(stats.monthlyBuckets) { bucket in
+                                BarMark(
+                                    x: .value("Mes", bucket.monthLabel),
+                                    y: .value("km", bucket.distanceKm)
+                                )
+                                .foregroundStyle(HimaTheme.amber)
+                                .cornerRadius(6)
+                            }
+                            .frame(height: 170)
+                        }
+                        .padding(14)
+                        .himaCard(cornerRadius: 16)
+                    }
+
+                    if !stats.terrainBreakdown.isEmpty {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text("TERRENO RECORRIDO")
+                                .font(.caption.bold())
+                                .foregroundStyle(HimaTheme.textSecondary)
+                            ForEach(stats.terrainBreakdown) { item in
+                                VStack(spacing: 4) {
+                                    HStack {
+                                        Label(item.tag.displayName, systemImage: item.tag.systemImage)
+                                            .font(.caption.bold())
+                                            .foregroundStyle(item.tag.color)
+                                        Spacer()
+                                        Text("\(String(format: "%.1f", item.distanceKm)) km • \(Int((item.fraction * 100).rounded()))%")
+                                            .font(.caption2.bold())
+                                            .foregroundStyle(HimaTheme.textPrimary)
+                                    }
+                                    GeometryReader { geo in
+                                        ZStack(alignment: .leading) {
+                                            Capsule().fill(HimaTheme.bgElevated)
+                                            Capsule()
+                                                .fill(item.tag.color)
+                                                .frame(width: max(6, geo.size.width * item.fraction))
+                                        }
+                                    }
+                                    .frame(height: 8)
+                                }
+                            }
+                        }
+                        .padding(14)
+                        .himaCard(cornerRadius: 16)
+                    }
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("RÉCORDS PERSONALES (\(statsPeriod.displayName.uppercased()))")
+                            .font(.caption.bold())
+                            .foregroundStyle(HimaTheme.textSecondary)
+                        HStack {
+                            Text("Velocidad máxima registrada")
+                                .font(.caption)
+                                .foregroundStyle(HimaTheme.textSecondary)
+                            Spacer()
+                            Text("\(Int(stats.maxSpeedKmh.rounded())) km/h")
+                                .font(.caption.bold())
+                                .foregroundStyle(HimaTheme.routeCyan)
+                        }
+                        HStack {
+                            Text("Rodada más larga")
+                                .font(.caption)
+                                .foregroundStyle(HimaTheme.textSecondary)
+                            Spacer()
+                            Text(String(format: "%.1f km", stats.longestRideKm))
+                                .font(.caption.bold())
+                                .foregroundStyle(HimaTheme.safeGreen)
+                        }
+                    }
+                    .padding(14)
+                    .himaCard(cornerRadius: 16)
+                }
+            }
+            .padding(.horizontal)
+            .padding(.bottom, 20)
+        }
     }
 
     private func filterPill(title: String, isSelected: Bool, color: Color, action: @escaping () -> Void) -> some View {

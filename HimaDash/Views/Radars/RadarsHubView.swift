@@ -15,6 +15,7 @@ struct RadarsHubView: View {
     @State private var isFetchingOSMHazards = false
     @State private var showFileImporter = false
     @State private var showManualAddSheet = false
+    @State private var editingCamera: SpeedCamera?
     @State private var statusBanner: String?
     @State private var statusIsError = false
 
@@ -324,48 +325,62 @@ struct RadarsHubView: View {
 
                         ForEach(filteredCameras) { cam in
                             HStack(spacing: 12) {
-                                Image(systemName: cam.kind.systemImage)
-                                    .font(.system(size: 18, weight: .bold))
-                                    .foregroundStyle(cam.isEnabled ? cam.kind.color : HimaTheme.textSecondary)
-                                    .frame(width: 38, height: 38)
-                                    .background(cam.kind.color.opacity(0.15))
-                                    .clipShape(Circle())
+                                Button {
+                                    editingCamera = cam
+                                } label: {
+                                    HStack(spacing: 12) {
+                                        Image(systemName: cam.kind.systemImage)
+                                            .font(.system(size: 18, weight: .bold))
+                                            .foregroundStyle(cam.isEnabled ? cam.kind.color : HimaTheme.textSecondary)
+                                            .frame(width: 38, height: 38)
+                                            .background(cam.kind.color.opacity(0.15))
+                                            .clipShape(Circle())
 
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(cam.name)
-                                        .font(.subheadline.bold())
-                                        .foregroundStyle(cam.isEnabled ? HimaTheme.textPrimary : HimaTheme.textSecondary)
-                                        .lineLimit(1)
-                                    HStack(spacing: 6) {
-                                        if let limit = cam.speedLimitKmh {
-                                            Text("Máx \(limit)")
-                                                .font(.caption2.bold())
-                                                .foregroundStyle(.white)
-                                                .padding(.horizontal, 6)
-                                                .padding(.vertical, 2)
-                                                .background(HimaTheme.alertRed)
-                                                .clipShape(Capsule())
-                                        } else {
-                                            Text(cam.kind.shortLabel)
-                                                .font(.caption2.bold())
-                                                .foregroundStyle(.white)
-                                                .padding(.horizontal, 6)
-                                                .padding(.vertical, 2)
-                                                .background(cam.kind.color.opacity(0.85))
-                                                .clipShape(Capsule())
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            HStack(spacing: 5) {
+                                                Text(cam.name)
+                                                    .font(.subheadline.bold())
+                                                    .foregroundStyle(cam.isEnabled ? HimaTheme.textPrimary : HimaTheme.textSecondary)
+                                                    .lineLimit(1)
+                                                Image(systemName: "pencil")
+                                                    .font(.system(size: 10, weight: .semibold))
+                                                    .foregroundStyle(HimaTheme.textSecondary.opacity(0.7))
+                                            }
+                                            HStack(spacing: 6) {
+                                                if let limit = cam.speedLimitKmh {
+                                                    Text("Máx \(limit)")
+                                                        .font(.caption2.bold())
+                                                        .foregroundStyle(.white)
+                                                        .padding(.horizontal, 6)
+                                                        .padding(.vertical, 2)
+                                                        .background(HimaTheme.alertRed)
+                                                        .clipShape(Capsule())
+                                                } else {
+                                                    Text(cam.kind.shortLabel)
+                                                        .font(.caption2.bold())
+                                                        .foregroundStyle(.white)
+                                                        .padding(.horizontal, 6)
+                                                        .padding(.vertical, 2)
+                                                        .background(cam.kind.color.opacity(0.85))
+                                                        .clipShape(Capsule())
+                                                }
+                                                Text(cam.source.displayName)
+                                                    .font(.caption2)
+                                                    .foregroundStyle(HimaTheme.textSecondary)
+                                                if let loc = appState.locationEngine.currentLocation {
+                                                    let d = GeoMath.haversineDistance(loc.coordinate, cam.coordinate)
+                                                    Text("• \(GeoMath.formatDistanceCompact(d))")
+                                                        .font(.caption2)
+                                                        .foregroundStyle(HimaTheme.routeCyan)
+                                                }
+                                            }
                                         }
-                                        Text(cam.source.displayName)
-                                            .font(.caption2)
-                                            .foregroundStyle(HimaTheme.textSecondary)
-                                        if let loc = appState.locationEngine.currentLocation {
-                                            let d = GeoMath.haversineDistance(loc.coordinate, cam.coordinate)
-                                            Text("• \(GeoMath.formatDistanceCompact(d))")
-                                                .font(.caption2)
-                                                .foregroundStyle(HimaTheme.routeCyan)
-                                        }
+                                        Spacer(minLength: 0)
                                     }
+                                    .contentShape(Rectangle())
                                 }
-                                Spacer()
+                                .buttonStyle(.plain)
+
                                 Toggle("", isOn: Binding(
                                     get: { cam.isEnabled },
                                     set: { val in
@@ -376,6 +391,21 @@ struct RadarsHubView: View {
                                 ))
                                 .labelsHidden()
                                 .tint(HimaTheme.safeGreen)
+                            }
+                            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                                Button(role: .destructive) {
+                                    modelContext.delete(cam)
+                                    try? modelContext.save()
+                                    appState.refreshCameraCache()
+                                } label: {
+                                    Label("Eliminar", systemImage: "trash")
+                                }
+                                Button {
+                                    editingCamera = cam
+                                } label: {
+                                    Label("Editar", systemImage: "pencil")
+                                }
+                                .tint(HimaTheme.amber)
                             }
                             .listRowBackground(HimaTheme.bgCard)
                         }
@@ -406,6 +436,9 @@ struct RadarsHubView: View {
             }
             .sheet(isPresented: $showManualAddSheet) {
                 ManualCameraAddSheet()
+            }
+            .sheet(item: $editingCamera) { cam in
+                EditCameraSheet(camera: cam)
             }
             .fileImporter(
                 isPresented: $showFileImporter,
@@ -663,5 +696,191 @@ private struct ManualCameraAddSheet: View {
                 }
             }
         }
+    }
+}
+
+private struct EditCameraSheet: View {
+    @Bindable var camera: SpeedCamera
+    @EnvironmentObject private var appState: AppState
+    @Environment(\.modelContext) private var modelContext
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var name = ""
+    @State private var selectedCategory: AlertCategory = .radar
+    @State private var kind: CameraKind = .fixedRadar
+    @State private var speedLimitText = ""
+    @State private var directionText = ""
+    @State private var latText = ""
+    @State private var lonText = ""
+    @State private var notes = ""
+    @State private var isEnabled = true
+    @State private var validationError: String?
+    @State private var showDeleteConfirm = false
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if let validationError {
+                    Text(validationError)
+                        .font(.caption.bold())
+                        .foregroundStyle(HimaTheme.alertRed)
+                }
+
+                Section("Alerta") {
+                    TextField("Nombre", text: $name)
+                    Picker("Categoría", selection: $selectedCategory) {
+                        ForEach(AlertCategory.allCases) { cat in
+                            Text(cat.displayName).tag(cat)
+                        }
+                    }
+                    .onChange(of: selectedCategory) { _, newCat in
+                        let validKinds = CameraKind.kinds(in: newCat)
+                        if !validKinds.contains(kind), let first = validKinds.first {
+                            kind = first
+                        }
+                        if newCat != .radar {
+                            speedLimitText = ""
+                        }
+                    }
+                    Picker("Tipo", selection: $kind) {
+                        ForEach(CameraKind.kinds(in: selectedCategory)) { k in
+                            Text(k.displayName).tag(k)
+                        }
+                    }
+                    Toggle("Alerta activa", isOn: $isEnabled)
+                        .tint(HimaTheme.safeGreen)
+                }
+                .listRowBackground(HimaTheme.bgCard)
+
+                Section("Velocidad y Rumbo") {
+                    TextField("Velocidad máxima (km/h, opcional)", text: $speedLimitText)
+                        .keyboardType(.numberPad)
+                    TextField("Rumbo en grados (0–359, opcional)", text: $directionText)
+                        .keyboardType(.numbersAndPunctuation)
+                }
+                .listRowBackground(HimaTheme.bgCard)
+
+                Section("Ubicación") {
+                    TextField("Latitud", text: $latText)
+                        .keyboardType(.numbersAndPunctuation)
+                    TextField("Longitud", text: $lonText)
+                        .keyboardType(.numbersAndPunctuation)
+                    Button {
+                        if let loc = appState.locationEngine.currentLocation?.coordinate {
+                            latText = String(format: "%.6f", loc.latitude)
+                            lonText = String(format: "%.6f", loc.longitude)
+                            appState.showToast("Coordenadas actualizadas al GPS actual")
+                        } else {
+                            validationError = "Esperando señal GPS actual."
+                        }
+                    } label: {
+                        Label("Usar mi ubicación GPS actual", systemImage: "location.fill")
+                            .foregroundStyle(HimaTheme.routeCyan)
+                    }
+                }
+                .listRowBackground(HimaTheme.bgCard)
+
+                Section("Notas") {
+                    TextField("Detalles (opcional)", text: $notes, axis: .vertical)
+                        .lineLimit(2...4)
+                }
+                .listRowBackground(HimaTheme.bgCard)
+
+                Section {
+                    Button(role: .destructive) {
+                        showDeleteConfirm = true
+                    } label: {
+                        Label("Eliminar esta alerta", systemImage: "trash.fill")
+                            .frame(maxWidth: .infinity, alignment: .center)
+                    }
+                }
+                .listRowBackground(HimaTheme.bgCard)
+            }
+            .scrollContentBackground(.hidden)
+            .background(HimaTheme.bgPrimary)
+            .navigationTitle("Editar Alerta")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancelar") { dismiss() }
+                        .foregroundStyle(HimaTheme.textSecondary)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Guardar") {
+                        saveChanges()
+                    }
+                    .fontWeight(.bold)
+                    .foregroundStyle(HimaTheme.amber)
+                }
+            }
+            .confirmationDialog("¿Eliminar esta alerta?", isPresented: $showDeleteConfirm, titleVisibility: .visible) {
+                Button("Eliminar", role: .destructive) {
+                    modelContext.delete(camera)
+                    try? modelContext.save()
+                    appState.refreshCameraCache()
+                    appState.showToast("Alerta eliminada")
+                    dismiss()
+                }
+                Button("Cancelar", role: .cancel) {}
+            }
+            .onAppear {
+                name = camera.name
+                kind = camera.kind
+                selectedCategory = camera.kind.category
+                speedLimitText = camera.speedLimitKmh.map(String.init) ?? ""
+                directionText = camera.directionDegrees.map { String(Int($0.rounded())) } ?? ""
+                latText = String(format: "%.6f", camera.latitude)
+                lonText = String(format: "%.6f", camera.longitude)
+                notes = camera.notes
+                isEnabled = camera.isEnabled
+            }
+        }
+    }
+
+    private func saveChanges() {
+        let latRaw = latText.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")
+        let lonRaw = lonText.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")
+        guard let lat = Double(latRaw),
+              let lon = Double(lonRaw),
+              lat.isFinite,
+              lon.isFinite,
+              GPXService.isValidCoordinate(lat: lat, lon: lon) else {
+            validationError = "Ingresá coordenadas numéricas válidas."
+            return
+        }
+
+        let trimmedSpeed = speedLimitText.trimmingCharacters(in: .whitespaces)
+        var limit: Int? = nil
+        if !trimmedSpeed.isEmpty {
+            guard let parsed = Int(trimmedSpeed), (20...160).contains(parsed) else {
+                validationError = "Velocidad inválida (20–160 km/h)."
+                return
+            }
+            limit = parsed
+        }
+
+        let trimmedDir = directionText.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")
+        var dir: Double? = nil
+        if !trimmedDir.isEmpty {
+            guard let parsedDir = Double(trimmedDir), parsedDir.isFinite, (0...360).contains(parsedDir) else {
+                validationError = "Rumbo inválido (0–360°)."
+                return
+            }
+            dir = parsedDir.truncatingRemainder(dividingBy: 360.0)
+        }
+
+        let cleanName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        camera.name = cleanName.isEmpty ? kind.displayName : cleanName
+        camera.kind = kind
+        camera.speedLimitKmh = limit
+        camera.directionDegrees = dir
+        camera.latitude = lat
+        camera.longitude = lon
+        camera.notes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
+        camera.isEnabled = isEnabled
+        try? modelContext.save()
+        appState.refreshCameraCache()
+        appState.showToast("Alerta actualizada")
+        dismiss()
     }
 }

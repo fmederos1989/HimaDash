@@ -296,6 +296,7 @@ final class RadarAlertEngine: ObservableObject {
     private var announcedStages: [UUID: Set<RadarVoiceStage>] = [:]
     private var closestApproachedMeters: [UUID: Double] = [:]
     private var passedCameras: [UUID: Date] = [:]
+    private var sessionDismissedCameraIDs: Set<UUID> = []
     private var voiceService: VoiceAlertService?
     private var sectionEntryTime: Date?
     private var sectionDistanceMeters: Double = 0
@@ -401,7 +402,7 @@ final class RadarAlertEngine: ObservableObject {
             cameras: candidates,
             config: config,
             routeCoordinates: routeCoordinates,
-            ignoredCameraIDs: Set(passedCameras.keys)
+            ignoredCameraIDs: Set(passedCameras.keys).union(sessionDismissedCameraIDs)
         )
 
         nearestRadarDistanceMeters = result.nearestDistanceMeters
@@ -519,10 +520,23 @@ final class RadarAlertEngine: ObservableObject {
         return RadarProximityEvaluator.countRadarsAlongPolyline(coords: coords, cameras: candidates)
     }
 
+    func dismissCameraForSession(id: UUID) {
+        sessionDismissedCameraIDs.insert(id)
+        announcedStages.removeValue(forKey: id)
+        closestApproachedMeters.removeValue(forKey: id)
+        if activeAlert?.cameraID == id {
+            activeAlert = nil
+        }
+        if activeSectionID == id {
+            clearSectionState()
+        }
+    }
+
     func resetCooldowns() {
         announcedStages.removeAll()
         closestApproachedMeters.removeAll()
         passedCameras.removeAll()
+        sessionDismissedCameraIDs.removeAll()
         activeAlert = nil
         clearSectionState()
     }

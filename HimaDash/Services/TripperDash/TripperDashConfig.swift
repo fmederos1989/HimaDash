@@ -80,6 +80,7 @@ struct TripperDashConfig: Codable, Equatable {
     var skipRSAHandshake: Bool = false
     var deviceHostname: String = "HimaDash"
     var autoConnect: Bool = false
+    var autoSaveParkingOnDisconnect: Bool = true
     var keepScreenAwake: Bool = true
     var keepAliveWhenLocked: Bool = true
     var hideNativeManeuverBubble: Bool = false
@@ -105,6 +106,7 @@ struct TripperDashConfig: Codable, Equatable {
         skipRSAHandshake = try c.decodeIfPresent(Bool.self, forKey: .skipRSAHandshake) ?? false
         deviceHostname = try c.decodeIfPresent(String.self, forKey: .deviceHostname) ?? "HimaDash"
         autoConnect = try c.decodeIfPresent(Bool.self, forKey: .autoConnect) ?? false
+        autoSaveParkingOnDisconnect = try c.decodeIfPresent(Bool.self, forKey: .autoSaveParkingOnDisconnect) ?? true
         keepScreenAwake = try c.decodeIfPresent(Bool.self, forKey: .keepScreenAwake) ?? true
         keepAliveWhenLocked = try c.decodeIfPresent(Bool.self, forKey: .keepAliveWhenLocked) ?? true
         hideNativeManeuverBubble = try c.decodeIfPresent(Bool.self, forKey: .hideNativeManeuverBubble) ?? false
